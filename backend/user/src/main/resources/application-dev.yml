@@ -1,0 +1,95 @@
+server:
+  port: 8001
+  servlet:
+    context-path: /api
+spring:
+  application:
+    name: user-service
+  config:
+    import: nacos:user-service-dev.properties
+  cloud:
+    nacos:
+      # 命名空间要用 ID（非名称），否则按名称当 tenant 拉取会拿到空配置
+      discovery:
+        enabled: true
+        server-addr: ${nacos.server-addr}
+        namespace: ${nacos.namespace}
+      config:
+        enabled: true
+        server-addr: ${nacos.server-addr}
+        namespace: ${nacos.namespace}
+        group: DEFAULT_GROUP
+        file-extension: yml
+  # ==================== 数据源配置 ====================
+  #       连接延迟到首次使用时才创建。接入真实数据库后可按需调大。
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${mysql.url:localhost:3306}/cloud_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${mysql.username:root}
+    password: ${mysql.password:root}
+    druid:
+      # ---------- 连接池基本参数 ----------
+      initial-size: 0                          # 初始化连接数：0 表示启动时不建连，首次使用时才创建
+      min-idle: 0                              # 最小空闲连接数
+      max-active: 20                           # 最大活跃连接数（连接池上限）
+      max-wait: 60000                          # 获取连接的最大等待时间（毫秒），超时抛异常
+      time-between-eviction-runs-millis: 60000 # 空闲连接回收线程检测间隔（毫秒）
+      min-evictable-idle-time-millis: 300000   # 连接最小空闲时间，超过后被回收（毫秒）
+      validation-query: SELECT 1              # 校验连接有效性的 SQL
+      test-while-idle: true                    # 空闲时校验连接（推荐 true，对性能影响小）
+      test-on-borrow: false                    # 借出连接时校验（开启会降低性能）
+      test-on-return: false                    # 归还连接时校验（开启会降低性能）
+      pool-prepared-statements: false          # 是否缓存 PreparedStatement（MySQL 下建议 false）
+
+      # ---------- 监控页面（StatViewServlet）----------
+      # 访问地址：http://localhost:8001/api/druid/index.html （注意含 context-path /api）
+      stat-view-servlet:
+        enabled: true                          # 是否启用 Druid 监控页面
+        url-pattern: /druid/*                  # 监控页面的访问路径
+        login-username: ${druid.login-username:admin}  # 登录用户名，可用环境变量覆盖
+        login-password: ${druid.login-password:admin}  # 登录密码，生产环境务必修改
+        reset-enable: false                    # 是否允许在页面重置统计数据（建议 false）
+        # allow: 192.168.1.0/24                # IP 白名单，留空表示不限制
+        # deny: 192.168.1.100                  # IP 黑名单，优先级高于 allow
+
+      # ---------- Web 应用监控（WebStatFilter）----------
+      web-stat-filter:
+        enabled: true                          # 是否启用 Web 监控（URL/Session/SQL 关联统计）
+        url-pattern: /*                        # 拦截路径
+        exclusions: "*.js,*.gif,*.jpg,*.png,*.css,*.ico,/druid/*"  # 排除静态资源与监控页自身
+        session-stat-enable: true              # 是否统计 Session
+        session-stat-max-count: 1000           # Session 统计的最大数量
+        profile-enable: true                   # 是否统计单个 URL 的调用次数与耗时
+
+      # ---------- 统计/防火墙过滤器 ----------
+      filter:
+        stat:
+          enabled: true                        # 开启 SQL 统计（执行次数、耗时、慢 SQL 等）
+          log-slow-sql: true                   # 是否记录慢 SQL
+          slow-sql-millis: 3000                # 慢 SQL 阈值（毫秒）
+          merge-sql: false                     # 是否合并结构相同的 SQL（便于统计）
+        wall:
+          enabled: true                        # 开启 SQL 防火墙（防注入，生产建议开启）
+          config:
+            multi-statement-allow: false       # 是否允许多语句执行，默认 false 更安全
+        logback:
+          enabled: false                       # 是否通过 logback 输出 SQL 日志（调试时开）
+          statement-log-enabled: false         # 是否输出完整 SQL 语句
+          statement-executable-sql-log-enable: false  # 是否输出可执行 SQL（参数已替换）
+
+      # ---------- Spring Bean 方法监控 ----------
+      # 监控指定包下方法调用耗时；不需要可留空或删除
+      aop-patterns: com.cloudplatform.backend.**
+
+
+# 接口文档（Knife4j / springdoc）
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
