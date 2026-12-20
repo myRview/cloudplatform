@@ -16,7 +16,7 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @TableName("c_user")
-public class User extends BaseEntity {
+public class UserEntity extends BaseEntity {
 
 	/** 用户名 */
 	private String username;

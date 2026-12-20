@@ -1,7 +1,7 @@
 package com.cloudplatform.backend.exception;
 
-import java.util.stream.Collectors;
-
+import com.cloudplatform.backend.common.Result;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -9,9 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import com.cloudplatform.backend.common.Result;
-
-import lombok.extern.slf4j.Slf4j;
+import java.util.stream.Collectors;
 
 /**
  * 全局异常处理器，统一封装各业务模块的异常响应。

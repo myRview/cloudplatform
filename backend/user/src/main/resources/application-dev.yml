@@ -80,7 +80,12 @@ spring:
       # ---------- Spring Bean 方法监控 ----------
       # 监控指定包下方法调用耗时；不需要可留空或删除
       aop-patterns: com.cloudplatform.backend.**
-
+# redis 配置信息
+  data:
+    redis:
+      host: ${redis.host:localhost}
+      port: ${redis.port:6379}
+      connect-timeout: 60
 
 # 接口文档（Knife4j / springdoc）
 springdoc:
