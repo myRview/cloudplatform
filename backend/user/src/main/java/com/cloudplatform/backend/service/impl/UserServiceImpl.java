@@ -55,6 +55,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
     private static final int SALT_LENGTH = 16;
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public UserVO create(UserCreateRequest request) {
         // 用户名唯一性校验（表未建唯一索引，故在业务层兜底）
         LambdaQueryWrapper<UserEntity> wrapper = new LambdaQueryWrapper<UserEntity>()
@@ -84,6 +85,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         user.setEmail(request.getEmail());
         user.setPhone(request.getPhone());
         save(user);
+
+        RoleEntity userRole =
+                roleService.getOrInitRole(RoleCode.USER.getCode(), RoleCode.USER.getDescription(), "系统默认普通用户角色");
+        userRoleService.assign(user.getId(), Collections.singletonList(userRole.getId()));
         return UserVO.of(user.getId(), user.getUsername(), user.getStatus(), user.getAvatarUrl(), user.getEmail(), user.getPhone(), user.getCreateTime());
     }
 
@@ -252,7 +257,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
             throw new BusinessException(ResultCode.INTERNAL_ERROR, "用户注册失败");
         }
         // 注册用户默认绑定普通用户角色
-        com.cloudplatform.backend.entity.RoleEntity userRole =
+        RoleEntity userRole =
                 roleService.getOrInitRole(RoleCode.USER.getCode(), RoleCode.USER.getDescription(), "系统默认普通用户角色");
         userRoleService.assign(userEntity.getId(), Collections.singletonList(userRole.getId()));
     }

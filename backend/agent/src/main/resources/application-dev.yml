@@ -1,0 +1,58 @@
+server:
+  port: 8002
+  servlet:
+    context-path: /api
+spring:
+  application:
+    name: agent-service
+  cloud:
+    nacos:
+      config:
+        import-check:
+          enabled: false
+      discovery:
+        # 骨架模块无需注册中心，本地独立启动；接入微服务治理时改为 true
+        enabled: false
+        server-addr: ${nacos.server-addr}
+#        namespace: ${nacos.namespace}
+#  config:
+#    import: optional:nacos:agent-service-dev.yml
+  # ==================== 数据源配置（对话记忆持久化）====================
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${mysql.url:localhost:3306}/cloud_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${mysql.username:root}
+    password: ${mysql.password:root}
+    druid:
+      initial-size: 0                          # 启动时不建连，首次使用时才创建
+      min-idle: 0
+      max-active: 20
+      max-wait: 60000
+      validation-query: SELECT 1
+      test-while-idle: true
+#  data:
+#    redis:
+#      host: ${redis.host:localhost}
+#      port: ${redis.port:6379}
+#
+## 接口文档（Knife4j / springdoc）
+#springdoc:
+#  api-docs:
+#    path: /v3/api-docs
+#knife4j:
+#  enable: true
+#  setting:
+#    language: zh_cn
+mybatis-plus:
+  configuration:
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+langchain4j:
+  open-ai:
+    chat-model:
+      api-key: ${aliyun.apiKey}
+      base-url: ${aliyun.apiUrl}
+      model-name: ${aliyun.modelName}
+    embedding-model:
+      base-url: ${aliyun.apiUrl}
+      model-name: ${aliyun.embeddingModelName}
+      api-key: ${aliyun.apiKey}
