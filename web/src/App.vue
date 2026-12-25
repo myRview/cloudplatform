@@ -8,6 +8,7 @@ import {
   Platform,
   UserFilled,
 } from '@element-plus/icons-vue'
+import AiChatView from './views/AiChatView.vue'
 import DashboardView from './views/DashboardView.vue'
 import LoginView from './views/LoginView.vue'
 import PermissionManageView from './views/PermissionManageView.vue'
@@ -17,7 +18,7 @@ import { getCurrentUser, logout } from './api/auth'
 import { clearAllAuth, getCachedUser, getToken, setCachedUser } from './utils/auth'
 
 /* ---------------- 轻量 hash 路由（不引入 vue-router） ---------------- */
-const ROUTES = ['login', 'register', 'dashboard', 'users', 'permissions', 'settings']
+const ROUTES = ['login', 'register', 'dashboard', 'ai-chat', 'users', 'permissions', 'settings']
 const view = ref('login')
 const currentUser = ref(getCachedUser() || {})
 const collapsed = ref(false)
@@ -26,6 +27,7 @@ const assignTarget = ref(null)
 
 const menuItems = [
   { index: 'dashboard', title: '仪表盘', icon: 'Odometer' },
+  { index: 'ai-chat', title: 'AI 助手', icon: 'ChatDotRound' },
   { index: 'users', title: '用户管理', icon: 'User' },
   { index: 'permissions', title: '权限管理', icon: 'Lock' },
   { index: 'settings', title: '系统设置', icon: 'Setting' },
@@ -161,6 +163,12 @@ function handleCommand(command) {
     v-else-if="view === 'register'"
     @success="navigate('login')"
     @go-login="navigate('login')"
+  />
+  <AiChatView
+    v-else-if="view === 'ai-chat'"
+    :username="displayName"
+    @navigate="navigate"
+    @logout="handleLogout"
   />
 
   <!-- 主框架 -->

@@ -12,5 +12,8 @@ public class AgentChatRequest {
 
     private String message;
 
+    private String model;
+
+    private Double temperature;
 
 }

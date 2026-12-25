@@ -43,16 +43,34 @@ spring:
 #  enable: true
 #  setting:
 #    language: zh_cn
-mybatis-plus:
-  configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+#mybatis-plus:
+#  configuration:
+#    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
 langchain4j:
   open-ai:
+    image-model:
+      base-url: ${aliyun.imageModelUrl}
+      api-key: ${aliyun.apiKey}
+      model-name: ${aliyun.imageModelName}
+    streaming-chat-model:
+      api-key: ${aliyun.apiKey}
+      base-url: ${aliyun.apiUrl}
+      model-name: ${aliyun.modelName}
+#      log-requests: true  #开启请求日志
+#      log-responses: true  #开启响应日志
     chat-model:
       api-key: ${aliyun.apiKey}
       base-url: ${aliyun.apiUrl}
       model-name: ${aliyun.modelName}
+#      log-requests: true
+#      log-responses: true
     embedding-model:
       base-url: ${aliyun.apiUrl}
       model-name: ${aliyun.embeddingModelName}
       api-key: ${aliyun.apiKey}
+bigmodel:
+  apiKey: ${my_bigmodel.apiKey}
+logging:
+  level:
+    dev:
+      langchain4j: debug

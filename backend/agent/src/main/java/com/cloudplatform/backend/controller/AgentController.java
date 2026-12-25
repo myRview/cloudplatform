@@ -4,21 +4,20 @@ import cn.hutool.core.util.StrUtil;
 import com.cloudplatform.backend.common.Result;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.dto.AgentChatRequest;
+import com.cloudplatform.backend.exception.BusinessException;
+import com.cloudplatform.backend.factory.ModelChatServiceRegistry;
 import com.cloudplatform.backend.memory.MysqlChatMemoryStore;
-import com.cloudplatform.backend.service.AgentService;
 import com.cloudplatform.backend.service.ChatSessionService;
+import com.cloudplatform.backend.service.ModelChatService;
 import com.cloudplatform.backend.vo.ChatMessageVO;
-import dev.langchain4j.data.message.AiMessage;
-import dev.langchain4j.data.message.ChatMessage;
-import dev.langchain4j.data.message.ChatMessageType;
-import dev.langchain4j.data.message.SystemMessage;
-import dev.langchain4j.data.message.ToolExecutionResultMessage;
-import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.data.message.*;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,9 +27,9 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/agent")
 public class AgentController {
-
-    @Autowired
-    private AgentService agentService;
+//
+//    @Autowired
+//    private AgentService agentService;
 
     @Autowired
     private MysqlChatMemoryStore chatMemoryStore;
@@ -38,15 +37,17 @@ public class AgentController {
     @Autowired
     private ChatSessionService chatSessionService;
 
-    @Operation(summary = "智能助手聊天接口")
+    @Autowired
+    private ModelChatServiceRegistry modelChatServiceRegistry;
+
+    @Operation(summary = "智能助手聊天接口（SSE 流式输出，支持指定模型）")
     @PostMapping("/chat")
-    public Result<String> chat(@RequestBody AgentChatRequest request) {
-        // 首次聊天自动创建对话记录，标题取消息前 30 字
+    public Flux<ServerSentEvent<String>> chat(@RequestBody AgentChatRequest request) {
         String message = request.getMessage();
         String sessionId = request.getSessionId();
 
         if (StrUtil.isBlank(message)) {
-            return Result.fail(ResultCode.PARAM_ERROR.getCode(), "消息不能为空");
+            throw new BusinessException(ResultCode.PARAM_ERROR, "消息不能为空");
         }
         String title = StringUtils.hasText(message)
                 ? (message.length() > 30 ? message.substring(0, 30) + "..." : message)
@@ -55,9 +56,37 @@ public class AgentController {
             sessionId = UUID.randomUUID().toString();
         }
         chatSessionService.getOrCreate(sessionId, title);
-        String responseMsg = agentService.chat(sessionId, message);
-        return Result.ok(responseMsg);
+        ModelChatService modelChatService = modelChatServiceRegistry.resolve(
+                request.getModel(), request.getTemperature());
+        return modelChatService.chatWithStream(sessionId, message)
+                .map(chunk -> ServerSentEvent.<String>builder().data(chunk).build());
     }
+
+
+//    @Deprecated
+//    @Operation(summary = "智能助手聊天接口(流式输出)")
+//    @PostMapping("/stream")
+//    public Flux<ServerSentEvent<String>> chatWithStream(@RequestBody AgentChatRequest request) {
+//        // 首次聊天自动创建对话记录，标题取消息前 30 字
+//        String message = request.getMessage();
+//        String sessionId = request.getSessionId();
+//
+//        if (StrUtil.isBlank(message)) {
+//            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "消息不能为空");
+//        }
+//        String title = StringUtils.hasText(message)
+//                ? (message.length() > 30 ? message.substring(0, 30) + "..." : message)
+//                : "新对话";
+//        if (StrUtil.isBlank(sessionId)) {
+//            sessionId = UUID.randomUUID().toString();
+//        }
+//        chatSessionService.getOrCreate(sessionId, title);
+//        Flux<String> chattedWithStream = agentService.chatWithStream(sessionId, message);
+//        return chattedWithStream.map(chunk -> ServerSentEvent.<String>builder()
+//                .data(chunk)
+//                .build()
+//        );
+//    }
 
     @Operation(summary = "查询会话历史消息")
     @GetMapping("/history")

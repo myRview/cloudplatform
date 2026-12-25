@@ -2,10 +2,11 @@ package com.cloudplatform.backend.factory;
 
 import com.cloudplatform.backend.memory.MysqlChatMemoryStore;
 import com.cloudplatform.backend.service.AgentService;
-import com.cloudplatform.backend.tools.SearchTool;
+import com.cloudplatform.backend.tools.ImageGenerateTool;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
@@ -14,7 +15,7 @@ import dev.langchain4j.store.embedding.EmbeddingStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
+@Deprecated
 @Configuration
 public class AgentFactory {
     @Autowired
@@ -28,23 +29,32 @@ public class AgentFactory {
 
     @Autowired
     private MysqlChatMemoryStore mysqlChatMemoryStore;
+    //    @Autowired
+//    private McpToolProvider mcpToolProvider;
+    @Autowired
+    private StreamingChatModel streamingChatModel;
+    @Autowired
+    private ImageGenerateTool imageGenerateTool;
 
     @Bean
     public AgentService createAgentService() {
         return AiServices.builder(AgentService.class)
                 .chatModel(chatModel)
+                .streamingChatModel(streamingChatModel)
                 // 按 sessionId 隔离：每个会话创建独立的窗口记忆，底层持久化到 MySQL
                 .chatMemoryProvider(sessionId -> MessageWindowChatMemory.builder()
                         .id(sessionId)
                         .maxMessages(10)
                         .chatMemoryStore(mysqlChatMemoryStore)
                         .build())
+                //内容检索
 //                .contentRetriever(contentRetriever())
-                .tools(new SearchTool())
+                .tools(imageGenerateTool)
                 // 参数错误：让 LLM 看到错误信息并自行修正
                 .toolArgumentsErrorHandler(ToolArgumentsErrorHandler.sendExceptionMessageToLlm())
                 // 执行错误：只有实现了 ToolErrorVisibleToLlm 的异常才会传给 LLM，其余直接失败
                 .toolExecutionErrorHandler(ToolExecutionErrorHandler.failInvocationUnlessVisibleToLlm())
+//                .toolProvider(mcpToolProvider)
                 .build();
     }
 

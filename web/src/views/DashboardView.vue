@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { Platform, User } from '@element-plus/icons-vue'
+import { ChatDotRound, User } from '@element-plus/icons-vue'
 import { fetchUsers } from '../api/user'
 
 const emit = defineEmits(['navigate'])
@@ -53,9 +53,12 @@ onMounted(loadStat)
         <el-tag class="tech-tag" type="success">Vite</el-tag>
         +
         <el-tag class="tech-tag" type="warning">Element Plus</el-tag>
-        构建，登录注册与用户管理已接入后端 user-service 接口。
+        构建，登录注册、权限管理与 AI 助手已接入后端服务。
       </p>
-      <el-button type="primary" :icon="User" @click="emit('navigate', 'users')">
+      <el-button type="primary" :icon="ChatDotRound" @click="emit('navigate', 'ai-chat')">
+        前往 AI 助手
+      </el-button>
+      <el-button :icon="User" @click="emit('navigate', 'users')">
         前往用户管理
       </el-button>
     </el-card>

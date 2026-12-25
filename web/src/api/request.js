@@ -8,7 +8,7 @@ import { clearAllAuth, getToken } from '../utils/auth'
  * - 业务异常（如密码错误，code=401）HTTP 状态可能仍为 200；
  * - 参数校验异常 HTTP 400、系统异常 HTTP 500，响应体同样是 Result 结构。
  */
-const baseURL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+export const baseURL = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 const DEFAULT_TIMEOUT = 15000
 
 export async function request(path, options = {}) {

@@ -23,6 +23,15 @@
 			<groupId>dev.langchain4j</groupId>
 			<artifactId>langchain4j</artifactId>
 		</dependency>
+		<!-- LangChain4j 调用mcp服务-->
+		<dependency>
+			<groupId>dev.langchain4j</groupId>
+			<artifactId>langchain4j-mcp</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>dev.langchain4j</groupId>
+			<artifactId>langchain4j-reactor</artifactId>
+		</dependency>
 		<!-- Spring Boot 3 集成 starter（提供 @AiService 自动装配，boot3 用 -spring-boot-starter） -->
 		<dependency>
 			<groupId>dev.langchain4j</groupId>

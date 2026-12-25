@@ -1,28 +1,28 @@
 package com.cloudplatform.backend.service;
 
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.Result;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 
+@Deprecated
 public interface AgentService {
 
     @SystemMessage(fromResource = "system_message.txt")
-    String chat(String message);
+    Flux<String> chatWithStream(@MemoryId String sessionId, @UserMessage String message);
 
-    /**
-     * @param sessionId 会话ID，用于隔离不同会话的对话记忆（@MemoryId 由 LangChain4j 识别）
-     */
+
     @SystemMessage(fromResource = "system_message.txt")
-    String chat(@MemoryId String sessionId, @UserMessage String message);
+    ChatResponse chat(ChatRequest chatRequest);
+
 
     @SystemMessage(fromResource = "system_message.txt")
     ResponseRecord chatWithSuggestions(@MemoryId String sessionId, @UserMessage String message);
-
-
-    ResponseRecord chatWithSuggestions(String message);
 
     record ResponseRecord(String name, List<String> suggestions) {
     }
