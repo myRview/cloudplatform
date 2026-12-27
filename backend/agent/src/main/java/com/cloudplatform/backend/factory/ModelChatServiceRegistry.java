@@ -5,6 +5,7 @@ import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.enums.ModelEnum;
 import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.service.ModelChatService;
+import dev.langchain4j.model.openai.OpenAiImageModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -43,5 +44,14 @@ public class ModelChatServiceRegistry {
             cache.clear();
         }
         return cache.computeIfAbsent(key, ignored -> customModelFactory.createModelChatService(name, effectiveTemperature));
+    }
+
+
+    public OpenAiImageModel getImageModel(String modelName) {
+        ModelEnum enumByCode = ModelEnum.getEnumByCode(modelName);
+        if (enumByCode == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "暂不支持该模型调用");
+        }
+        return customModelFactory.imageModel(modelName);
     }
 }

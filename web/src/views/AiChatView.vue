@@ -35,9 +35,11 @@ const emit = defineEmits(['navigate', 'logout'])
 
 /** 与后端 ModelEnum 的 modeCode 保持一致；/agent/chat 要求 model 必填 */
 const MODEL_OPTIONS = [
+  { value: 'deepseek-v4.1-flash-1017', label: 'deepseek-v4.1-flash-1017', supportsTemperature: true },
   { value: 'qwen4-max', label: 'Qwen4 Max', supportsTemperature: true },
   { value: 'glm-5.4', label: 'GLM 5.4', supportsTemperature: true },
   { value: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', supportsTemperature: false },
+
 ]
 const temperatureSupported = computed(
   () => MODEL_OPTIONS.find((item) => item.value === selectedModel.value)?.supportsTemperature !== false,
@@ -528,33 +530,25 @@ onBeforeUnmount(() => {
 
       <div class="new-chat-wrap">
         <button type="button" class="new-chat-btn" @click="newChat">
-          <el-icon><Plus /></el-icon>
+          <el-icon>
+            <Plus />
+          </el-icon>
           <span>开启新对话</span>
         </button>
       </div>
 
       <div v-if="searchOpen" class="search-wrap">
-        <el-input
-          v-model="searchKeyword"
-          size="small"
-          clearable
-          :prefix-icon="Search"
-          placeholder="搜索对话标题"
-        />
+        <el-input v-model="searchKeyword" size="small" clearable :prefix-icon="Search" placeholder="搜索对话标题" />
       </div>
 
       <div v-loading="sessionLoading" class="session-scroll">
         <div v-for="group in groupedSessions" :key="group.label" class="session-group">
           <div class="group-label">{{ group.label }}</div>
-          <div
-            v-for="session in group.items"
-            :key="session.sessionId"
-            class="session-row"
-            :class="{ active: session.sessionId === activeSessionId }"
-            @click="selectSession(session)"
-          >
+          <div v-for="session in group.items" :key="session.sessionId" class="session-row"
+            :class="{ active: session.sessionId === activeSessionId }" @click="selectSession(session)">
             <span class="session-title">{{ session.title || '新对话' }}</span>
-            <el-dropdown trigger="click" @command="(cmd) => cmd === 'rename' ? handleRename(session) : handleDelete(session)">
+            <el-dropdown trigger="click"
+              @command="(cmd) => cmd === 'rename' ? handleRename(session) : handleDelete(session)">
               <el-button link class="session-more" :icon="MoreFilled" @click.stop />
               <template #dropdown>
                 <el-dropdown-menu>
@@ -589,13 +583,7 @@ onBeforeUnmount(() => {
     <main class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <el-button
-            v-if="sidebarCollapsed"
-            link
-            :icon="Expand"
-            title="展开侧栏"
-            @click="sidebarCollapsed = false"
-          />
+          <el-button v-if="sidebarCollapsed" link :icon="Expand" title="展开侧栏" @click="sidebarCollapsed = false" />
           <span class="topbar-title">{{ activeSessionId ? currentTitle || '新对话' : '新对话' }}</span>
         </div>
         <div class="topbar-right">
@@ -616,13 +604,8 @@ onBeforeUnmount(() => {
             <h1>有什么可以帮您？</h1>
             <p>当前模型 {{ currentModelLabel }} · 支持 SSE 流式输出与多轮对话</p>
             <div class="prompt-grid">
-              <button
-                v-for="prompt in SUGGESTIONS"
-                :key="prompt"
-                type="button"
-                class="prompt-card"
-                @click="input = prompt; textareaRef?.focus()"
-              >
+              <button v-for="prompt in SUGGESTIONS" :key="prompt" type="button" class="prompt-card"
+                @click="input = prompt; textareaRef?.focus()">
                 {{ prompt }}
               </button>
             </div>
@@ -636,13 +619,17 @@ onBeforeUnmount(() => {
             <div v-else class="assistant-row">
               <div v-if="message.meta" class="think-block">
                 <button type="button" class="think-toggle" @click="message.meta.expanded = !message.meta.expanded">
-                  <el-icon class="think-icon"><Setting /></el-icon>
+                  <el-icon class="think-icon">
+                    <Setting />
+                  </el-icon>
                   <span>
                     {{ message.meta.status === 'thinking'
                       ? '思考中…'
                       : `已思考（用时 ${thinkingSeconds(message.meta)} 秒）` }}
                   </span>
-                  <el-icon class="think-arrow" :class="{ open: message.meta.expanded }"><ArrowDown /></el-icon>
+                  <el-icon class="think-arrow" :class="{ open: message.meta.expanded }">
+                    <ArrowDown />
+                  </el-icon>
                 </button>
                 <div v-if="message.meta.expanded" class="think-detail">
                   <div>模型：{{ modelLabel(message.model) }}</div>
@@ -662,10 +649,14 @@ onBeforeUnmount(() => {
                       <span class="code-lang">{{ block.lang }}</span>
                       <div class="code-actions">
                         <button type="button" @click="copyText(block.code)">
-                          <el-icon><DocumentCopy /></el-icon> 复制
+                          <el-icon>
+                            <DocumentCopy />
+                          </el-icon> 复制
                         </button>
                         <button type="button" @click="downloadCode(block.code, block.lang)">
-                          <el-icon><Download /></el-icon> 下载
+                          <el-icon>
+                            <Download />
+                          </el-icon> 下载
                         </button>
                       </div>
                     </div>
@@ -685,20 +676,20 @@ onBeforeUnmount(() => {
                 </template>
                 <span
                   v-if="sending && index === decoratedMessages.length - 1 && (message.streaming || !message.content)"
-                  class="typing-cursor"
-                />
+                  class="typing-cursor" />
               </div>
 
               <div v-if="!message.streaming && !message.failed && message.content" class="answer-actions">
                 <button type="button" @click="copyText(message.content)">
-                  <el-icon><DocumentCopy /></el-icon> 复制
+                  <el-icon>
+                    <DocumentCopy />
+                  </el-icon> 复制
                 </button>
-                <button
-                  v-if="index === decoratedMessages.length - 1 && messages.length > 1 && activeSessionId"
-                  type="button"
-                  @click="handleClearMemory"
-                >
-                  <el-icon><Delete /></el-icon> 清空记忆
+                <button v-if="index === decoratedMessages.length - 1 && messages.length > 1 && activeSessionId"
+                  type="button" @click="handleClearMemory">
+                  <el-icon>
+                    <Delete />
+                  </el-icon> 清空记忆
                 </button>
               </div>
             </div>
@@ -710,51 +701,33 @@ onBeforeUnmount(() => {
       <footer class="composer-wrap">
         <div class="composer-column">
           <div class="composer-card">
-            <textarea
-              ref="textareaRef"
-              v-model="input"
-              class="composer-textarea"
-              rows="2"
-              :disabled="sending"
-              placeholder="给 AI 助手发送消息"
-              @keydown.enter.exact.prevent="sendMessage"
-            />
+            <textarea ref="textareaRef" v-model="input" class="composer-textarea" rows="2" :disabled="sending"
+              placeholder="给 AI 助手发送消息" @keydown.enter.exact.prevent="sendMessage" />
             <div class="composer-toolbar">
               <div class="toolbar-left">
-                <el-select
-                  v-model="selectedModel"
-                  size="small"
-                  class="model-pill"
-                  :disabled="sending"
-                  placeholder="选择模型"
-                >
-                  <el-option
-                    v-for="item in MODEL_OPTIONS"
-                    :key="item.value"
-                    :label="item.label"
-                    :value="item.value"
-                  />
+                <el-select v-model="selectedModel" size="small" class="model-pill" :disabled="sending"
+                  placeholder="选择模型">
+                  <el-option v-for="item in MODEL_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
                 </el-select>
                 <el-popover placement="top-start" :width="250" trigger="click">
                   <template #reference>
                     <button type="button" class="tool-pill" :disabled="sending">
-                      <el-icon><Setting /></el-icon> 参数
-                      <span v-if="customTemperature && temperatureSupported" class="temp-hint">{{ temperature.toFixed(1) }}</span>
+                      <el-icon>
+                        <Setting />
+                      </el-icon> 参数
+                      <span v-if="customTemperature && temperatureSupported" class="temp-hint">{{ temperature.toFixed(1)
+                        }}</span>
                     </button>
                   </template>
                   <div class="temp-panel">
                     <div class="temp-head">
                       <span>自定义温度</span>
-                      <el-switch v-model="customTemperature" size="small" :disabled="sending || !temperatureSupported" />
+                      <el-switch v-model="customTemperature" size="small"
+                        :disabled="sending || !temperatureSupported" />
                     </div>
                     <div class="temp-slider-row">
-                      <el-slider
-                        v-model="temperature"
-                        :min="0"
-                        :max="1.9"
-                        :step="0.1"
-                        :disabled="!customTemperature || sending || !temperatureSupported"
-                      />
+                      <el-slider v-model="temperature" :min="0" :max="1.9" :step="0.1"
+                        :disabled="!customTemperature || sending || !temperatureSupported" />
                       <span class="temp-value">{{ temperature.toFixed(1) }}</span>
                     </div>
                     <div class="temp-tip">
@@ -764,23 +737,10 @@ onBeforeUnmount(() => {
                 </el-popover>
               </div>
               <div class="toolbar-right">
-                <el-button
-                  v-if="sending"
-                  class="round-btn stop-btn"
-                  type="danger"
-                  plain
-                  :icon="VideoPause"
-                  title="停止生成"
-                  @click="stopStream"
-                />
-                <el-button
-                  class="round-btn send-btn"
-                  type="primary"
-                  :icon="ArrowUp"
-                  :disabled="!input.trim() || sending"
-                  title="发送"
-                  @click="sendMessage"
-                />
+                <el-button v-if="sending" class="round-btn stop-btn" type="danger" plain :icon="VideoPause" title="停止生成"
+                  @click="stopStream" />
+                <el-button class="round-btn send-btn" type="primary" :icon="ArrowUp"
+                  :disabled="!input.trim() || sending" title="发送" @click="sendMessage" />
               </div>
             </div>
           </div>

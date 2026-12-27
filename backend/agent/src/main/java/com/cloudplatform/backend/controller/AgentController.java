@@ -10,7 +10,12 @@ import com.cloudplatform.backend.memory.MysqlChatMemoryStore;
 import com.cloudplatform.backend.service.ChatSessionService;
 import com.cloudplatform.backend.service.ModelChatService;
 import com.cloudplatform.backend.vo.ChatMessageVO;
+import dev.langchain4j.data.image.Image;
 import dev.langchain4j.data.message.*;
+import dev.langchain4j.model.openai.OpenAiImageModel;
+import dev.langchain4j.model.output.FinishReason;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +26,7 @@ import reactor.core.publisher.Flux;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Tag(name = "智能助手", description = "智能助手相关接口")
@@ -108,6 +114,19 @@ public class AgentController {
         chatSessionService.checkOwner(sessionId);
         chatMemoryStore.deleteMessages(sessionId);
         return Result.ok(null);
+    }
+
+    //图像生成
+    @Operation(summary = "图像生成")
+    @PostMapping("/image")
+    public Result<String> image(@RequestBody AgentChatRequest request) {
+        OpenAiImageModel imageModel = modelChatServiceRegistry.getImageModel(request.getModel());
+        Response<Image> response = imageModel.generate(request.getMessage());
+        Image content = response.content();
+        FinishReason finishReason = response.finishReason();
+        Map<String, Object> metadata = response.metadata();
+        TokenUsage tokenUsage = response.tokenUsage();
+        return Result.ok(content.url().toString());
     }
 
     /**

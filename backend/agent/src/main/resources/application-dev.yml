@@ -5,18 +5,23 @@ server:
 spring:
   application:
     name: agent-service
+  config:
+    import: optional:nacos:agent-service.yml
   cloud:
     nacos:
       config:
+        server-addr: ${nacos.server-addr}
+        namespace: ${nacos.namespace}
+        enabled: true
+        group: DEFAULT_GROUP
+        file-extension: yml
         import-check:
-          enabled: false
+          enabled: true
       discovery:
         # 骨架模块无需注册中心，本地独立启动；接入微服务治理时改为 true
-        enabled: false
+        enabled: true
         server-addr: ${nacos.server-addr}
-#        namespace: ${nacos.namespace}
-#  config:
-#    import: optional:nacos:agent-service-dev.yml
+        namespace: ${nacos.namespace}
   # ==================== 数据源配置（对话记忆持久化）====================
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -30,19 +35,18 @@ spring:
       max-wait: 60000
       validation-query: SELECT 1
       test-while-idle: true
-#  data:
-#    redis:
-#      host: ${redis.host:localhost}
-#      port: ${redis.port:6379}
-#
+  data:
+    redis:
+      host: ${redis.host:localhost}
+      port: ${redis.port:6379}
 ## 接口文档（Knife4j / springdoc）
-#springdoc:
-#  api-docs:
-#    path: /v3/api-docs
-#knife4j:
-#  enable: true
-#  setting:
-#    language: zh_cn
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
 #mybatis-plus:
 #  configuration:
 #    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
@@ -56,21 +60,31 @@ langchain4j:
       api-key: ${aliyun.apiKey}
       base-url: ${aliyun.apiUrl}
       model-name: ${aliyun.modelName}
-#      log-requests: true  #开启请求日志
-#      log-responses: true  #开启响应日志
+      log-requests: true  #开启请求日志
+      log-responses: true  #开启响应日志
     chat-model:
       api-key: ${aliyun.apiKey}
       base-url: ${aliyun.apiUrl}
       model-name: ${aliyun.modelName}
-#      log-requests: true
-#      log-responses: true
-    embedding-model:
-      base-url: ${aliyun.apiUrl}
-      model-name: ${aliyun.embeddingModelName}
-      api-key: ${aliyun.apiKey}
+      log-requests: true
+      log-responses: true
+#    embedding-model:
+#      base-url: ${aliyun.apiUrl}
+#      model-name: ${aliyun.embeddingModelName}
+#      api-key: ${aliyun.apiKey}
 bigmodel:
   apiKey: ${my_bigmodel.apiKey}
 logging:
   level:
     dev:
       langchain4j: debug
+
+##=================== 数据源配置（向量数据库）====================
+#pgsql:
+#  host: 127.0.0.1
+#  port: 5432
+#  database: your_db
+#  user: your_user
+#  password: your_pwd
+#  table: embedding_store
+#  dimension: 1536   # 必须等于 embedding 模型输出维度

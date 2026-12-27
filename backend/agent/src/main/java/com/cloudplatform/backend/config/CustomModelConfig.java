@@ -10,5 +10,11 @@ public class CustomModelConfig {
 
     private String apiUrl;
 
+    private String imageSDKUrl;
+
+    private boolean requestLog = true;
+
+    private boolean responseLog = true;
+
 
 }

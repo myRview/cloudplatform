@@ -1,9 +1,11 @@
 package com.cloudplatform.backend.service;
 
+import com.cloudplatform.backend.guardrails.MyInputGuardrail;
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.Result;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
+import dev.langchain4j.service.guardrail.InputGuardrails;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -17,6 +19,7 @@ public interface ModelChatService {
     @SystemMessage(fromResource = "system_message.txt")
     String chat(@MemoryId String sessionId, @UserMessage String message);
 
+    @InputGuardrails(MyInputGuardrail.class)
     @SystemMessage(fromResource = "system_message.txt")
     Flux<String> chatWithStream(@MemoryId String sessionId, @UserMessage String message);
 
