@@ -1,7 +1,9 @@
 package com.cloudplatform.backend.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.cloudplatform.backend.common.Result;
+import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.dto.PasswordRequest;
 import com.cloudplatform.backend.dto.UserCreateRequest;
@@ -20,7 +22,8 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequestMapping("/users")
-@Tag(name = "用户管理", description = "用户的增删改查接口")
+@SaCheckRole(RoleCode.ADMIN_CODE)
+@Tag(name = "用户管理", description = "用户的增删改查接口（仅管理员）")
 public class UserController {
 
     @Autowired
@@ -59,7 +62,7 @@ public class UserController {
         return Result.ok(userService.getOrThrow(id));
     }
 
-    @GetMapping
+    @GetMapping("/page")
     @Operation(summary = "分页查询用户", description = "支持按用户名模糊查询，默认第 1 页、每页 10 条。")
     public Result<IPage<UserVO>> page(
             @RequestParam(defaultValue = "1") long current,

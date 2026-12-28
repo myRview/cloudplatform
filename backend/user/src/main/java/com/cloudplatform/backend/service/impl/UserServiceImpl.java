@@ -1,5 +1,6 @@
 package com.cloudplatform.backend.service.impl;
 
+import cn.dev33.satoken.stp.StpUtil;
 import cn.hutool.core.util.IdUtil;
 import cn.hutool.core.util.PhoneUtil;
 import cn.hutool.core.util.StrUtil;
@@ -10,6 +11,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
+import com.cloudplatform.backend.config.SaTokenConst;
 import com.cloudplatform.backend.dto.*;
 import com.cloudplatform.backend.entity.RoleEntity;
 import com.cloudplatform.backend.entity.UserEntity;
@@ -18,16 +20,21 @@ import com.cloudplatform.backend.enums.UserStatus;
 import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.mapper.UserMapper;
 import com.cloudplatform.backend.service.RoleService;
+import com.cloudplatform.backend.service.UserPermissionService;
 import com.cloudplatform.backend.service.UserRoleService;
 import com.cloudplatform.backend.service.UserService;
 import com.cloudplatform.backend.utils.EmailUtil;
 import com.cloudplatform.backend.vo.LoginUserVO;
+import com.cloudplatform.backend.vo.PermissionVO;
+import com.cloudplatform.backend.vo.ProfileVO;
+import com.cloudplatform.backend.vo.RoleVO;
 import com.cloudplatform.backend.vo.UserVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.stream.Collectors;
 
 /**
@@ -41,13 +48,13 @@ import java.util.stream.Collectors;
 public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> implements UserService {
 
     @Autowired
-    private LoginUserContext loginUserContext;
-
-    @Autowired
     private RoleService roleService;
 
     @Autowired
     private UserRoleService userRoleService;
+
+    @Autowired
+    private UserPermissionService userPermissionService;
 
     /**
      * salt 字段 VARCHAR(32)，取 16 位随机串
@@ -202,12 +209,30 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         if (!user.getPassword().equals(sha256)) {
             throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
         }
-        return loginUserContext.generateToken(user.getId(), user.getUsername());
+
+        // Sa-Token 签发登录态，并写入会话信息供各服务共享
+        StpUtil.login(user.getId());
+        List<String> roles = roleService.listRolesByUserId(user.getId()).stream()
+                .map(RoleVO::getCode)
+                .collect(Collectors.toList());
+        StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
+        StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
+
+        LoginUserVO loginUser = new LoginUserVO();
+        loginUser.setId(user.getId());
+        loginUser.setUsername(user.getUsername());
+        loginUser.setToken(StpUtil.getTokenValue());
+        loginUser.setRoles(roles);
+        return loginUser;
     }
 
     @Override
     public void logout(String token) {
-        loginUserContext.removeToken(token);
+        if (StrUtil.isNotBlank(token)) {
+            StpUtil.logoutByTokenValue(token);
+        } else {
+            StpUtil.logout();
+        }
     }
 
 
@@ -295,5 +320,74 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
         return UserVO.of(admin.getId(), admin.getUsername(), admin.getStatus(),
                 admin.getAvatarUrl(), admin.getEmail(), admin.getPhone(), admin.getCreateTime());
+    }
+
+    @Override
+    public ProfileVO getProfile() {
+        return toProfileVO(currentUserEntity());
+    }
+
+    @Override
+    public ProfileVO updateProfile(ProfileUpdateRequest request) {
+        UserEntity user = currentUserEntity();
+        if (StrUtil.isNotBlank(request.getEmail()) && !EmailUtil.isValidEmail(request.getEmail())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "邮箱格式不正确");
+        }
+        if (StrUtil.isNotBlank(request.getPhone()) && !PhoneUtil.isPhone(request.getPhone())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "手机号格式不正确");
+        }
+        UserEntity update = new UserEntity();
+        update.setId(user.getId());
+        update.setEmail(request.getEmail());
+        update.setPhone(request.getPhone());
+        update.setAvatarUrl(request.getAvatarUrl());
+        updateById(update);
+        return toProfileVO(getById(user.getId()));
+    }
+
+    @Override
+    public void changePassword(PasswordChangeRequest request) {
+        UserEntity user = currentUserEntity();
+        String oldHash = SecureUtil.sha256(request.getOldPassword() + user.getSalt());
+        if (!oldHash.equals(user.getPassword())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "当前密码不正确");
+        }
+        if (request.getOldPassword().equals(request.getNewPassword())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "新密码不能与当前密码相同");
+        }
+        String salt = IdUtil.simpleUUID().substring(0, SALT_LENGTH);
+        UserEntity update = new UserEntity();
+        update.setId(user.getId());
+        update.setSalt(salt);
+        update.setPassword(SecureUtil.sha256(request.getNewPassword() + salt));
+        updateById(update);
+    }
+
+    private UserEntity currentUserEntity() {
+        LoginUserVO current = LoginUserContext.getCurrentUser();
+        if (current == null || current.getId() == null) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "请先登录");
+        }
+        UserEntity user = getById(current.getId());
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
+        }
+        return user;
+    }
+
+    private ProfileVO toProfileVO(UserEntity user) {
+        ProfileVO vo = new ProfileVO();
+        vo.setId(user.getId());
+        vo.setUsername(user.getUsername());
+        vo.setStatus(user.getStatus());
+        vo.setAvatarUrl(user.getAvatarUrl());
+        vo.setEmail(user.getEmail());
+        vo.setPhone(user.getPhone());
+        vo.setCreateTime(user.getCreateTime());
+        vo.setRoles(roleService.listRolesByUserId(user.getId()).stream()
+                .map(RoleVO::getCode).collect(Collectors.toList()));
+        vo.setPermissions(userPermissionService.listPermissionsByUserId(user.getId()).stream()
+                .map(PermissionVO::getCode).collect(Collectors.toList()));
+        return vo;
     }
 }

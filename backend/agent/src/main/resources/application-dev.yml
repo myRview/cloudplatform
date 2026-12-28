@@ -1,7 +1,7 @@
 server:
   port: 8002
   servlet:
-    context-path: /api
+    context-path: /api/agent
 spring:
   application:
     name: agent-service
@@ -37,8 +37,19 @@ spring:
       test-while-idle: true
   data:
     redis:
-      host: ${redis.host:localhost}
+      host: ${redis.host:192.168.31.218}
       port: ${redis.port:6379}
+
+# Sa-Token 权限认证：与 user 服务共享 Redis 会话
+sa-token:
+  token-name: Authorization
+  timeout: 7200
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+  is-read-cookie: false
+  is-write-header: false
 ## 接口文档（Knife4j / springdoc）
 springdoc:
   api-docs:

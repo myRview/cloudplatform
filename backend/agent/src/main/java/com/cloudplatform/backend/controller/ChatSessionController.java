@@ -13,7 +13,7 @@ import java.util.List;
 
 @Tag(name = "对话会话管理", description = "用户对话列表记录相关接口")
 @RestController
-@RequestMapping("/agent/session")
+@RequestMapping("/session")
 public class ChatSessionController {
 
     @Autowired

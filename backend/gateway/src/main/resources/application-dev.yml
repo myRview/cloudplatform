@@ -1,0 +1,41 @@
+server:
+  port: 8000
+spring:
+  application:
+    name: gateway-service
+  cloud:
+    nacos:
+      discovery:
+        enabled: true
+        server-addr: ${nacos.server-addr}
+        namespace: ${nacos.namespace}
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: agent-service
+              uri: lb://agent-service
+              predicates:
+                - Path=/api/agent/**
+              order: 1
+            - id: user-service
+              uri: lb://user-service
+              predicates:
+                - Path=/api/user/**
+              order: 2
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowedOriginPatterns: "*"
+                allowedMethods: "*"
+                allowedHeaders: "*"
+                allowCredentials: true
+                maxAge: 3600
+          httpclient:
+            # 兼容大模型流式响应与长耗时请求
+            response-timeout: 60s
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

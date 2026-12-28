@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.cloudplatform.backend.cache.RolePermissionCache;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.dto.RoleCreateRequest;
@@ -30,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -46,6 +48,9 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
 
     @Autowired
     private PermissionMapper permissionMapper;
+
+    @Autowired
+    private RolePermissionCache rolePermissionCache;
 
     @Override
     public RoleVO create(RoleCreateRequest request) {
@@ -96,6 +101,7 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
         rolePermissionMapper.delete(new LambdaQueryWrapper<RolePermissionEntity>()
                 .eq(RolePermissionEntity::getRoleId, id));
         removeById(id);
+        RolePermissionCache.runAfterCommit(() -> rolePermissionCache.evictRolePermissions(id));
     }
 
     @Override
@@ -197,6 +203,18 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
         if (roleId == null) {
             return Collections.emptyList();
         }
+        // 缓存优先：命中直接返回，未命中回源数据库并回填（空列表也缓存，避免缓存穿透）
+        Optional<List<PermissionVO>> cached = rolePermissionCache.getRolePermissions(roleId);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        List<PermissionVO> permissions = listPermissionsByRoleIdFromDb(roleId);
+        rolePermissionCache.putRolePermissions(roleId, permissions);
+        return permissions;
+    }
+
+    /** 直接从数据库读取角色权限（缓存回源与更新后刷新共用） */
+    private List<PermissionVO> listPermissionsByRoleIdFromDb(Integer roleId) {
         List<Integer> permissionIds = rolePermissionMapper.selectList(new LambdaQueryWrapper<RolePermissionEntity>()
                         .select(RolePermissionEntity::getPermissionId)
                         .eq(RolePermissionEntity::getRoleId, roleId))
@@ -235,6 +253,9 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
                 rolePermissionMapper.insert(rp);
             });
         }
+        // 事务提交后同步刷新该角色缓存，避免后续读取命中旧值
+        RolePermissionCache.runAfterCommit(() ->
+                rolePermissionCache.putRolePermissions(roleId, listPermissionsByRoleIdFromDb(roleId)));
     }
 
     private RoleVO toVO(RoleEntity entity) {

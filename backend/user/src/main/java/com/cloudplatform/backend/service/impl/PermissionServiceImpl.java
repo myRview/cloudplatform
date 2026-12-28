@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.cloudplatform.backend.cache.RolePermissionCache;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.dto.PermissionCreateRequest;
 import com.cloudplatform.backend.dto.PermissionUpdateRequest;
@@ -38,6 +39,9 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
     @Autowired
     private RolePermissionMapper rolePermissionMapper;
 
+    @Autowired
+    private RolePermissionCache rolePermissionCache;
+
     @Override
     public PermissionVO create(PermissionCreateRequest request) {
         // 权限标识唯一性校验（表建唯一索引，这里做业务层兜底并给出友好提示）
@@ -56,6 +60,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         entity.setDescription(request.getDescription());
         entity.setStatus(request.getStatus() == null ? UserStatus.enabled.getCode() : request.getStatus());
         save(entity);
+        RolePermissionCache.runAfterCommit(rolePermissionCache::evictEnabledCodes);
         return toVO(entity);
     }
 
@@ -84,6 +89,11 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         entity.setStatus(request.getStatus());
         updateById(entity);
 
+        // 权限码/状态变更会影响所有角色的权限快照，同步清理相关缓存
+        RolePermissionCache.runAfterCommit(() -> {
+            rolePermissionCache.evictAllRolePermissions();
+            rolePermissionCache.evictEnabledCodes();
+        });
         return toVO(getById(id));
     }
 
@@ -97,6 +107,10 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         rolePermissionMapper.delete(new LambdaQueryWrapper<RolePermissionEntity>()
                 .eq(RolePermissionEntity::getPermissionId, id));
         removeById(id);
+        RolePermissionCache.runAfterCommit(() -> {
+            rolePermissionCache.evictAllRolePermissions();
+            rolePermissionCache.evictEnabledCodes();
+        });
     }
 
     @Override

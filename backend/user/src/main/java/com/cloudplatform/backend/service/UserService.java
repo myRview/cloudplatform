@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.spring.service.IService;
 import com.cloudplatform.backend.dto.*;
 import com.cloudplatform.backend.entity.UserEntity;
 import com.cloudplatform.backend.vo.LoginUserVO;
+import com.cloudplatform.backend.vo.ProfileVO;
 import com.cloudplatform.backend.vo.UserVO;
 
 /**
@@ -38,4 +39,13 @@ public interface UserService extends IService<UserEntity> {
 
 	/** 新增管理员账号：绑定 ADMIN 角色，拥有系统全部权限 */
 	UserVO createAdmin(AdminCreateRequest request);
+
+	/** 获取当前登录用户的个人中心资料（含角色与权限） */
+	ProfileVO getProfile();
+
+	/** 更新当前登录用户的个人资料 */
+	ProfileVO updateProfile(ProfileUpdateRequest request);
+
+	/** 修改当前登录用户的密码（需校验当前密码） */
+	void changePassword(PasswordChangeRequest request);
 }

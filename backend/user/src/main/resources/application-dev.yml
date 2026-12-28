@@ -1,7 +1,7 @@
 server:
   port: 8001
   servlet:
-    context-path: /api
+    context-path: /api/user
 spring:
   application:
     name: user-service
@@ -42,7 +42,7 @@ spring:
       pool-prepared-statements: false          # 是否缓存 PreparedStatement（MySQL 下建议 false）
 
       # ---------- 监控页面（StatViewServlet）----------
-      # 访问地址：http://localhost:8001/api/druid/index.html （注意含 context-path /api）
+      # 访问地址：http://localhost:8001/api/user/druid/index.html （注意含 context-path /api/user）
       stat-view-servlet:
         enabled: true                          # 是否启用 Druid 监控页面
         url-pattern: /druid/*                  # 监控页面的访问路径
@@ -80,12 +80,28 @@ spring:
       # ---------- Spring Bean 方法监控 ----------
       # 监控指定包下方法调用耗时；不需要可留空或删除
       aop-patterns: com.cloudplatform.backend.**
-# redis 配置信息
+# redis 配置信息（与 Sa-Token 会话共享同一实例）
   data:
     redis:
-      host: ${redis.host:localhost}
+      host: ${redis.host:192.168.31.218}
       port: ${redis.port:6379}
       connect-timeout: 60
+
+# Sa-Token 权限认证：token-name=Authorization 保持与现有前端请求头一致（无 Bearer 前缀）
+sa-token:
+  token-name: Authorization
+  timeout: 7200
+  is-concurrent: true
+  is-share: false
+  token-style: uuid
+  is-log: false
+  is-read-cookie: false
+  is-write-header: false
+
+# 角色权限 Redis 缓存（秒，默认 1800 秒即 30 分钟，并附加随机抖动防雪崩）
+rbac:
+  cache:
+    role-permission-ttl-seconds: 1800
 
 # 接口文档（Knife4j / springdoc）
 springdoc:

@@ -1,10 +1,13 @@
 package com.cloudplatform.backend.controller;
 
+import cn.dev33.satoken.annotation.SaCheckLogin;
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.cloudplatform.backend.common.Result;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.dto.AdminCreateRequest;
 import com.cloudplatform.backend.dto.LoginRequest;
 import com.cloudplatform.backend.dto.RegisterRequest;
+import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.vo.UserVO;
 import com.cloudplatform.backend.service.UserService;
 import com.cloudplatform.backend.vo.LoginUserVO;
@@ -16,7 +19,6 @@ import org.springframework.web.bind.annotation.*;
 
 @Tag(name = "登录认证", description = "登录、登出与当前登录用户")
 @RestController
-@RequestMapping("/user")
 public class LoginController {
 
     @Autowired
@@ -36,12 +38,14 @@ public class LoginController {
     }
 
     @PostMapping("/admin")
-    @Operation(summary = "新增管理员账号", description = "创建账号并绑定管理员角色，拥有系统全部权限")
+    @SaCheckRole(RoleCode.ADMIN_CODE)
+    @Operation(summary = "新增管理员账号", description = "仅管理员可调用，创建账号并绑定管理员角色")
     public Result<UserVO> createAdmin(@Valid @RequestBody AdminCreateRequest request) {
         return Result.ok(userService.createAdmin(request));
     }
 
     @PostMapping("/logout")
+    @SaCheckLogin
     @Operation(summary = "用户登出")
     public Result<Void> logout() {
         userService.logout(LoginUserContext.getCurrentUser().getToken());
@@ -49,6 +53,7 @@ public class LoginController {
     }
 
     @GetMapping("/current")
+    @SaCheckLogin
     @Operation(summary = "获取当前登录用户")
     public Result<LoginUserVO> current() {
         return Result.ok(LoginUserContext.getCurrentUser());

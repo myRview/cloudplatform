@@ -31,7 +31,6 @@ import java.util.UUID;
 
 @Tag(name = "智能助手", description = "智能助手相关接口")
 @RestController
-@RequestMapping("/agent")
 public class AgentController {
 //
 //    @Autowired

@@ -4,12 +4,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Delete,
   Edit,
+  InfoFilled,
   Key,
+  Lock,
   Plus,
   Refresh,
   Search,
   Setting,
   User,
+  UserFilled,
 } from '@element-plus/icons-vue'
 import { fetchUsers } from '../api/user'
 import {
@@ -349,10 +352,17 @@ const rolePermSubmitting = ref(false)
 const permTransferData = computed(() =>
   allPermissions.value.map((p) => ({
     key: p.id,
-    label: `${p.name}（${p.code}）`,
+    label: p.name,
+    desc: p.code,
+    type: p.type,
     disabled: p.status !== 1,
   })),
 )
+
+function filterTransferOption(query, item) {
+  const kw = String(query || '').trim().toLowerCase()
+  return !kw || [item.label, item.desc].some((field) => String(field || '').toLowerCase().includes(kw))
+}
 
 async function openRolePermissions(row) {
   rolePermRole.value = row
@@ -392,6 +402,23 @@ const userRoles = ref([])
 const effectivePermissions = ref([])
 const directPermissions = ref([])
 const isAdminUser = computed(() => userRoles.value.some((r) => r.code === 'ADMIN'))
+const selectedUser = computed(() => userOptions.value.find((u) => u.id === selectedUserId.value) || null)
+const effectiveKeyword = ref('')
+const effectiveTypeFilter = ref(null)
+const directPermissionIds = computed(() => new Set(directPermissions.value.map((p) => p.id)))
+const filteredEffectivePermissions = computed(() => {
+  const kw = effectiveKeyword.value.trim().toLowerCase()
+  return effectivePermissions.value.filter((p) => {
+    if (effectiveTypeFilter.value && p.type !== effectiveTypeFilter.value) return false
+    if (!kw) return true
+    return [p.name, p.code, p.path, p.description]
+      .some((field) => String(field || '').toLowerCase().includes(kw))
+  })
+})
+
+function permissionSource(row) {
+  return directPermissionIds.value.has(row.id) ? '额外授权' : '角色继承'
+}
 
 async function loadUserAccess() {
   if (!selectedUserId.value) {
@@ -478,10 +505,15 @@ const roleAssignSubmitting = ref(false)
 const roleTransferData = computed(() =>
   allRoles.value.map((r) => ({
     key: r.id,
-    label: `${r.name}（${r.code}）`,
+    label: r.name,
+    desc: r.code,
+    status: r.status,
     disabled: r.status !== 1,
   })),
 )
+const targetUserName = computed(() => selectedUser.value?.username || '未选择用户')
+const roleTransferTitles = computed(() => ['全部角色', `已分配 ${roleAssignChecked.value.length}`])
+const directPermTransferTitles = computed(() => ['全部权限', `额外权限 ${directPermChecked.value.length}`])
 
 function openRoleAssign() {
   if (!selectedUserId.value) {
@@ -729,102 +761,202 @@ onMounted(() => {
 
       <!-- Tab 3：用户授权 -->
       <el-tab-pane label="用户授权" name="users">
-        <el-card shadow="never" v-loading="accessLoading">
-          <div class="toolbar">
-            <el-select
-              v-model="selectedUserId"
-              filterable
-              remote
-              clearable
-              reserve-keyword
-              placeholder="输入用户名搜索"
-              :remote-method="remoteUserSearch"
-              :loading="userLoading"
-              class="user-select"
-            >
-              <el-option
-                v-for="user in userOptions"
-                :key="user.id"
-                :label="`${user.username}（${user.email || '无邮箱'}）`"
-                :value="user.id"
-              />
-            </el-select>
-            <div class="toolbar-actions">
+        <div v-loading="accessLoading" class="grant-layout">
+          <!-- 授权对象 -->
+          <section class="grant-hero">
+            <div class="grant-hero-main">
+              <div class="grant-field-label">授权对象</div>
+              <el-select
+                v-model="selectedUserId"
+                filterable
+                remote
+                clearable
+                reserve-keyword
+                placeholder="输入用户名搜索并选择"
+                :remote-method="remoteUserSearch"
+                :loading="userLoading"
+                class="user-select"
+              >
+                <el-option
+                  v-for="user in userOptions"
+                  :key="user.id"
+                  :label="`${user.username}（${user.email || '无邮箱'}）`"
+                  :value="user.id"
+                >
+                  <div class="user-option">
+                    <span class="user-option-name">{{ user.username }}</span>
+                    <span class="user-option-email">{{ user.email || '无邮箱' }}</span>
+                  </div>
+                </el-option>
+              </el-select>
+
+              <div v-if="selectedUser" class="selected-user">
+                <el-avatar :size="34" :icon="UserFilled" class="selected-avatar" />
+                <div class="selected-user-text">
+                  <div class="selected-user-name">
+                    {{ selectedUser.username }}
+                    <el-tag v-if="isAdminUser" type="danger" size="small" effect="light">管理员</el-tag>
+                    <el-tag v-if="selectedUser.status === 0" type="info" size="small" effect="light">已禁用</el-tag>
+                  </div>
+                  <div class="selected-user-sub">
+                    ID {{ selectedUser.id }}<span class="dot">·</span>{{ selectedUser.email || '未设置邮箱' }}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="grant-hero-actions">
               <el-button type="primary" :icon="User" @click="openRoleAssign">分配角色</el-button>
               <el-button :icon="Setting" @click="openDirectPermissions">额外授权</el-button>
-              <el-button type="danger" plain :icon="Delete" @click="handleClearRoles">清空角色</el-button>
             </div>
-          </div>
+          </section>
 
           <el-alert
             v-if="isAdminUser"
             type="success"
             :closable="false"
             show-icon
-            title="该用户拥有 ADMIN 角色，默认拥有系统全部权限"
-            class="admin-tip"
+            title="该用户拥有 ADMIN 角色，默认拥有系统全部权限，无需单独配置权限"
+            class="grant-alert"
           />
 
-          <el-row :gutter="16">
-            <el-col :xs="24" :md="10">
-              <el-card shadow="never" class="sub-card">
-                <template #header>用户角色</template>
-                <el-table :data="userRoles" border size="small">
-                  <el-table-column prop="id" label="ID" width="60" align="center" />
-                  <el-table-column prop="name" label="角色名称" min-width="110" />
-                  <el-table-column prop="code" label="标识" min-width="100" />
-                  <template #empty>
-                    <el-empty description="暂无角色" :image-size="60" />
-                  </template>
-                </el-table>
-              </el-card>
-            </el-col>
+          <div v-if="!selectedUserId" class="grant-blank">
+            <el-empty description="请先在上方搜索并选择需要授权的用户" :image-size="90" />
+          </div>
 
-            <el-col :xs="24" :md="14">
-              <el-card shadow="never" class="sub-card">
-                <template #header>用户级额外权限（可单独撤销）</template>
-                <el-table :data="directPermissions" border size="small">
-                  <el-table-column prop="id" label="ID" width="60" align="center" />
-                  <el-table-column prop="name" label="权限名称" min-width="120" />
-                  <el-table-column prop="code" label="权限标识" min-width="160" show-overflow-tooltip />
-                  <el-table-column label="操作" width="90" align="center">
-                    <template #default="{ row }">
-                      <el-button link type="danger" size="small" @click="handleRevokeDirect(row)">撤销</el-button>
-                    </template>
-                  </el-table-column>
-                  <template #empty>
-                    <el-empty description="无用户级额外权限" :image-size="60" />
-                  </template>
-                </el-table>
-                <div class="sub-card-footer">
-                  <el-button type="danger" plain size="small" @click="handleClearDirect">清空额外权限</el-button>
+          <template v-else>
+            <!-- 角色与额外权限概览 -->
+            <div class="grant-overview">
+              <section class="grant-panel">
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <el-icon><User /></el-icon>用户角色<span class="panel-count">{{ userRoles.length }}</span>
+                  </div>
+                  <el-button
+                    v-if="userRoles.length"
+                    link
+                    type="danger"
+                    size="small"
+                    :icon="Delete"
+                    @click="handleClearRoles"
+                  >
+                    清空
+                  </el-button>
                 </div>
-              </el-card>
-            </el-col>
-          </el-row>
+                <div class="panel-body">
+                  <div v-if="userRoles.length" class="role-list">
+                    <div v-for="role in userRoles" :key="role.id" class="role-item">
+                      <div class="role-icon"><el-icon><UserFilled /></el-icon></div>
+                      <div class="role-info">
+                        <div class="role-name">{{ role.name }}</div>
+                        <div class="role-code">{{ role.code }}</div>
+                      </div>
+                      <el-tag :type="role.status === 0 ? 'info' : 'success'" size="small" effect="plain">
+                        {{ role.status === 0 ? '禁用' : '启用' }}
+                      </el-tag>
+                    </div>
+                  </div>
+                  <el-empty v-else description="尚未分配角色" :image-size="60" />
+                </div>
+              </section>
 
-          <el-card shadow="never" class="sub-card">
-            <template #header>
-              有效权限（角色权限 ∪ 用户级权限；仅展示启用状态，管理员为全部权限）
-              <el-tag type="info" size="small" class="effective-count">{{ effectivePermissions.length }}</el-tag>
-            </template>
-            <el-table :data="effectivePermissions" border stripe size="small" max-height="420">
-              <el-table-column prop="id" label="ID" width="70" align="center" />
-              <el-table-column prop="name" label="权限名称" min-width="130" />
-              <el-table-column prop="code" label="权限标识" min-width="180" />
-              <el-table-column label="类型" width="90" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="typeMeta(row.type).tag" size="small">{{ typeMeta(row.type).label }}</el-tag>
+              <section class="grant-panel">
+                <div class="panel-head">
+                  <div class="panel-title">
+                    <el-icon><Key /></el-icon>用户级额外权限
+                    <span class="panel-count">{{ directPermissions.length }}</span>
+                  </div>
+                  <el-button
+                    v-if="directPermissions.length"
+                    link
+                    type="danger"
+                    size="small"
+                    :icon="Delete"
+                    @click="handleClearDirect"
+                  >
+                    清空
+                  </el-button>
+                </div>
+                <div class="panel-body">
+                  <div v-if="directPermissions.length" class="perm-chips">
+                    <el-tag
+                      v-for="perm in directPermissions"
+                      :key="perm.id"
+                      type="warning"
+                      effect="plain"
+                      closable
+                      title="点击撤销该额外权限"
+                      @close="handleRevokeDirect(perm)"
+                    >
+                      {{ perm.name }} · {{ perm.code }}
+                    </el-tag>
+                  </div>
+                  <el-empty
+                    v-else
+                    :description="isAdminUser ? '管理员拥有全部权限，无需额外授权' : '无额外权限，权限均来自角色'"
+                    :image-size="60"
+                  />
+                </div>
+              </section>
+            </div>
+
+            <!-- 有效权限总览 -->
+            <section class="grant-panel">
+              <div class="panel-head grant-table-head">
+                <div>
+                  <div class="panel-title">
+                    <el-icon><Lock /></el-icon>有效权限
+                    <span class="panel-count">{{ effectivePermissions.length }}</span>
+                  </div>
+                  <p class="panel-hint">角色权限 ∪ 用户级权限；仅展示启用状态，管理员为全部权限</p>
+                </div>
+                <div class="panel-tools">
+                  <el-input
+                    v-model="effectiveKeyword"
+                    placeholder="搜索名称 / 标识 / 路径"
+                    clearable
+                    :prefix-icon="Search"
+                    class="effective-search"
+                  />
+                  <el-select v-model="effectiveTypeFilter" placeholder="全部类型" clearable class="effective-type">
+                    <el-option
+                      v-for="item in typeOptions"
+                      :key="item.value"
+                      :label="item.label"
+                      :value="item.value"
+                    />
+                  </el-select>
+                </div>
+              </div>
+              <el-table :data="filteredEffectivePermissions" stripe size="small" max-height="420">
+                <el-table-column prop="name" label="权限名称" min-width="140" />
+                <el-table-column prop="code" label="权限标识" min-width="180" show-overflow-tooltip />
+                <el-table-column label="类型" width="90" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="typeMeta(row.type).tag" size="small" effect="plain">
+                      {{ typeMeta(row.type).label }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="来源" width="100" align="center">
+                  <template #default="{ row }">
+                    <el-tag :type="permissionSource(row) === '额外授权' ? 'warning' : 'info'" size="small" effect="plain">
+                      {{ permissionSource(row) }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="path" label="路径" min-width="150" show-overflow-tooltip />
+                <el-table-column prop="description" label="说明" min-width="180" show-overflow-tooltip />
+                <template #empty>
+                  <el-empty
+                    :description="effectiveKeyword || effectiveTypeFilter ? '没有匹配的权限' : '该用户暂无有效权限'"
+                    :image-size="60"
+                  />
                 </template>
-              </el-table-column>
-              <el-table-column prop="path" label="路径" min-width="150" show-overflow-tooltip />
-              <el-table-column prop="description" label="说明" min-width="180" show-overflow-tooltip />
-              <template #empty>
-                <el-empty :description="selectedUserId ? '该用户暂无有效权限' : '请先选择用户'" :image-size="60" />
-              </template>
-            </el-table>
-          </el-card>
-        </el-card>
+              </el-table>
+            </section>
+          </template>
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -912,74 +1044,159 @@ onMounted(() => {
       v-model="rolePermVisible"
       :title="`配置角色权限 - ${rolePermRole?.name || ''}`"
       width="min(760px, 94vw)"
+      class="grant-dialog"
+      align-center
     >
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="提交后全量替换该角色的权限；禁用的权限不可勾选"
-        class="transfer-tip"
-      />
+      <div class="dialog-tip">
+        <el-icon><InfoFilled /></el-icon>
+        <span>提交后全量替换该角色的权限；禁用的权限不可勾选</span>
+      </div>
       <el-transfer
         v-model="rolePermChecked"
         :data="permTransferData"
-        :titles="['全部权限', '已配置权限']"
+        :titles="['全部权限', `已配置 ${rolePermChecked.length}`]"
+        :button-texts="['移除', '添加']"
         :panel-width="230"
         :props="{ key: 'key', label: 'label', disabled: 'disabled' }"
+        :filter-method="filterTransferOption"
         filterable
-        filter-placeholder="搜索权限"
-      />
+        filter-placeholder="搜索权限名称 / 标识"
+        class="grant-transfer"
+      >
+        <template #default="{ option }">
+          <div class="transfer-option">
+            <div class="transfer-option-name">{{ option.label }}</div>
+            <div class="transfer-option-desc">{{ option.desc }}</div>
+          </div>
+        </template>
+      </el-transfer>
       <template #footer>
-        <el-button @click="rolePermVisible = false">取消</el-button>
-        <el-button type="primary" :loading="rolePermSubmitting" @click="submitRolePermissions">确定配置</el-button>
+        <div class="dialog-footer">
+          <span class="selected-hint">已选 <b>{{ rolePermChecked.length }}</b> 项</span>
+          <div>
+            <el-button @click="rolePermVisible = false">取消</el-button>
+            <el-button type="primary" :loading="rolePermSubmitting" @click="submitRolePermissions">确定配置</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
     <!-- 分配用户角色 -->
-    <el-dialog v-model="roleAssignVisible" title="分配用户角色（全量替换）" width="min(560px, 94vw)">
-      <el-alert
-        type="info"
-        :closable="false"
-        show-icon
-        title="提交后将以勾选结果替换该用户的角色；空列表表示清空"
-        class="transfer-tip"
-      />
+    <el-dialog v-model="roleAssignVisible" width="min(720px, 94vw)" class="grant-dialog" align-center>
+      <template #header>
+        <div class="dialog-head">
+          <div class="dialog-icon"><el-icon><User /></el-icon></div>
+          <div>
+            <div class="dialog-title">分配用户角色</div>
+            <div class="dialog-subtitle">为「{{ targetUserName }}」配置角色，提交后全量替换</div>
+          </div>
+        </div>
+      </template>
+
+      <div class="dialog-tip">
+        <el-icon><InfoFilled /></el-icon>
+        <span>以勾选结果替换该用户的角色；空列表表示清空，禁用角色不可勾选</span>
+      </div>
       <el-transfer
         v-model="roleAssignChecked"
         :data="roleTransferData"
-        :titles="['全部角色', '已分配角色']"
-        :panel-width="190"
+        :titles="roleTransferTitles"
+        :button-texts="['移除', '添加']"
+        :panel-width="210"
         :props="{ key: 'key', label: 'label', disabled: 'disabled' }"
+        :filter-method="filterTransferOption"
         filterable
-        filter-placeholder="搜索角色"
-      />
+        filter-placeholder="搜索角色名称 / 标识"
+        class="grant-transfer"
+      >
+        <template #default="{ option }">
+          <div class="transfer-option">
+            <div class="transfer-option-main">
+              <span class="transfer-option-name">{{ option.label }}</span>
+              <el-tag v-if="option.desc === 'ADMIN'" type="danger" size="small" effect="plain">管理员</el-tag>
+            </div>
+            <div class="transfer-option-desc">{{ option.desc }}</div>
+          </div>
+        </template>
+      </el-transfer>
+
       <template #footer>
-        <el-button @click="roleAssignVisible = false">取消</el-button>
-        <el-button type="primary" :loading="roleAssignSubmitting" @click="submitRoleAssign">确定分配</el-button>
+        <div class="dialog-footer">
+          <div class="dialog-footer-left">
+            <span class="selected-hint">已分配 <b>{{ roleAssignChecked.length }}</b> 项</span>
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :disabled="!roleAssignChecked.length"
+              @click="roleAssignChecked = []"
+            >
+              清空选择
+            </el-button>
+          </div>
+          <div>
+            <el-button @click="roleAssignVisible = false">取消</el-button>
+            <el-button type="primary" :loading="roleAssignSubmitting" @click="submitRoleAssign">确定分配</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
     <!-- 用户级额外授权 -->
-    <el-dialog v-model="directPermVisible" title="用户级额外授权（全量替换）" width="min(760px, 94vw)">
-      <el-alert
-        type="warning"
-        :closable="false"
-        show-icon
-        title="此处为角色之外的额外授权；用户最终权限 = 角色权限 ∪ 此处权限"
-        class="transfer-tip"
-      />
+    <el-dialog v-model="directPermVisible" width="min(780px, 94vw)" class="grant-dialog" align-center>
+      <template #header>
+        <div class="dialog-head">
+          <div class="dialog-icon dialog-icon-warn"><el-icon><Key /></el-icon></div>
+          <div>
+            <div class="dialog-title">用户级额外授权</div>
+            <div class="dialog-subtitle">为「{{ targetUserName }}」追加角色之外的权限，提交后全量替换</div>
+          </div>
+        </div>
+      </template>
+
+      <div class="dialog-tip dialog-tip-warn">
+        <el-icon><InfoFilled /></el-icon>
+        <span>用户最终权限 = 角色权限 ∪ 此处权限；禁用权限不可勾选，清空表示移除全部额外授权</span>
+      </div>
       <el-transfer
         v-model="directPermChecked"
         :data="permTransferData"
-        :titles="['全部权限', '额外权限']"
+        :titles="directPermTransferTitles"
+        :button-texts="['移除', '添加']"
         :panel-width="230"
         :props="{ key: 'key', label: 'label', disabled: 'disabled' }"
+        :filter-method="filterTransferOption"
         filterable
-        filter-placeholder="搜索权限"
-      />
+        filter-placeholder="搜索权限名称 / 标识"
+        class="grant-transfer"
+      >
+        <template #default="{ option }">
+          <div class="transfer-option">
+            <div class="transfer-option-name">{{ option.label }}</div>
+            <div class="transfer-option-desc">{{ option.desc }}</div>
+          </div>
+        </template>
+      </el-transfer>
+
       <template #footer>
-        <el-button @click="directPermVisible = false">取消</el-button>
-        <el-button type="primary" :loading="directPermSubmitting" @click="submitDirectPermissions">确定授权</el-button>
+        <div class="dialog-footer">
+          <div class="dialog-footer-left">
+            <span class="selected-hint">已授权 <b>{{ directPermChecked.length }}</b> 项</span>
+            <el-button
+              link
+              type="primary"
+              size="small"
+              :disabled="!directPermChecked.length"
+              @click="directPermChecked = []"
+            >
+              清空选择
+            </el-button>
+          </div>
+          <div>
+            <el-button @click="directPermVisible = false">取消</el-button>
+            <el-button type="primary" :loading="directPermSubmitting" @click="submitDirectPermissions">确定授权</el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
   </div>
@@ -1018,29 +1235,446 @@ onMounted(() => {
   margin-top: 16px;
 }
 
-.sub-card {
-  margin-bottom: 16px;
+/* ---------------- 穿梭框弹框 ---------------- */
+.grant-dialog :deep(.el-dialog) {
+  border-radius: 16px;
+  overflow: hidden;
 }
 
-.sub-card-footer {
+.grant-dialog :deep(.el-dialog__header) {
+  margin-right: 0;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid #f0f2f5;
+}
+
+.grant-dialog :deep(.el-dialog__headerbtn) {
+  top: 18px;
+  right: 20px;
+}
+
+.grant-dialog :deep(.el-dialog__body) {
+  padding: 18px 24px;
+}
+
+.grant-dialog :deep(.el-dialog__footer) {
+  padding: 14px 24px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.dialog-head {
   display: flex;
-  justify-content: flex-end;
-  margin-top: 12px;
+  align-items: center;
+  gap: 12px;
+  padding-right: 32px;
 }
 
-.effective-count {
-  margin-left: 8px;
+.dialog-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #eef1ff;
+  color: #4d6bfe;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
 }
 
-.admin-tip,
-.transfer-tip {
-  margin-bottom: 16px;
+.dialog-icon-warn {
+  background: #fff4e5;
+  color: #e69500;
+}
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.dialog-subtitle {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #8a90a0;
+}
+
+.dialog-tip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: #f5f7ff;
+  color: #5a6070;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.dialog-tip .el-icon {
+  color: #4d6bfe;
+  flex-shrink: 0;
+}
+
+.dialog-tip-warn {
+  background: #fff8ec;
+}
+
+.dialog-tip-warn .el-icon {
+  color: #e69500;
+}
+
+.grant-transfer :deep(.el-transfer-panel) {
+  border-color: #e9edf5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.grant-transfer :deep(.el-transfer-panel__header) {
+  background: #fafbfd;
+  border-bottom: 1px solid #eef0f4;
+}
+
+.grant-transfer :deep(.el-transfer-panel__body) {
+  min-height: 300px;
+}
+
+/* 双行自定义选项：覆盖 Element Plus 默认的 30px 固定行高，避免名称与标识重叠 */
+.grant-transfer {
+  --el-transfer-item-height: 48px;
+}
+
+.grant-transfer :deep(.el-transfer-panel__item) {
+  height: var(--el-transfer-item-height);
+  line-height: 1.4;
+  box-sizing: border-box;
+  padding-top: 5px;
+}
+
+.grant-transfer :deep(.el-transfer-panel__item.el-checkbox .el-checkbox__label) {
+  line-height: 1.4;
+  white-space: normal;
+  padding-left: 26px;
+}
+
+.grant-transfer :deep(.el-transfer__buttons .el-button) {
+  border-radius: 8px;
+}
+
+.transfer-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+  width: 100%;
+  overflow: hidden;
+}
+
+.transfer-option-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.transfer-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-option-desc {
+  font-size: 11px;
+  color: #8a90a0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialog-footer-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.selected-hint {
+  font-size: 12px;
+  color: #8a90a0;
+}
+
+.selected-hint b {
+  color: #4d6bfe;
+  font-weight: 600;
+}
+
+/* ---------------- 用户授权 ---------------- */
+.grant-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.grant-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 20px 24px;
+  background: #ffffff;
+  border: 1px solid #e9edf5;
+  border-radius: 14px;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.03);
+}
+
+.grant-hero-main {
+  flex: 1;
+  min-width: 260px;
+}
+
+.grant-field-label {
+  font-size: 12px;
+  color: #8a90a0;
+  margin-bottom: 8px;
+}
+
+.user-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.user-option-email {
+  font-size: 12px;
+  color: #909399;
+}
+
+.selected-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f0f2f5;
+}
+
+.selected-avatar {
+  background: linear-gradient(135deg, #4d6bfe, #7c94ff);
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.selected-user-text {
+  min-width: 0;
+}
+
+.selected-user-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.selected-user-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #8a90a0;
+}
+
+.dot {
+  margin: 0 6px;
+}
+
+.grant-hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.grant-hero-actions :deep(.el-button) {
+  border-radius: 8px;
+}
+
+.grant-alert {
+  margin: 0;
+  border-radius: 10px;
+}
+
+.grant-blank {
+  background: #ffffff;
+  border: 1px solid #e9edf5;
+  border-radius: 14px;
+  padding: 28px 16px;
+}
+
+.grant-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.grant-panel {
+  background: #ffffff;
+  border: 1px solid #e9edf5;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(31, 35, 41, 0.03);
+}
+
+.panel-head {
+  min-height: 52px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #f0f2f5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.panel-title .el-icon {
+  color: #4d6bfe;
+  font-size: 16px;
+}
+
+.panel-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #eef1ff;
+  color: #4d6bfe;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.panel-hint {
+  margin: 5px 0 0;
+  font-size: 12px;
+  color: #8a90a0;
+}
+
+.panel-body {
+  padding: 16px 20px 20px;
+  min-height: 168px;
+}
+
+.role-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.role-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: #fafbfd;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+}
+
+.role-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: #eef1ff;
+  color: #4d6bfe;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.role-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.role-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2329;
+}
+
+.role-code {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #8a90a0;
+}
+
+.perm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.perm-chips :deep(.el-tag) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grant-table-head {
+  align-items: flex-start;
+  padding: 16px 20px;
+}
+
+.panel-tools {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.effective-search {
+  width: 220px;
+}
+
+.effective-type {
+  width: 120px;
+}
+
+.grant-panel :deep(.el-table th.el-table__cell) {
+  background: #fafbfd;
+  color: #5a6070;
+  font-weight: 500;
+}
+
+@media (max-width: 960px) {
+  .grant-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 768px) {
   .search-input,
   .type-select,
-  .user-select {
+  .user-select,
+  .effective-search,
+  .effective-type {
     width: 100%;
   }
 
@@ -1051,6 +1685,81 @@ onMounted(() => {
 
   .pagination {
     justify-content: center;
+  }
+
+  .grant-hero {
+    padding: 16px;
+  }
+
+  .grant-hero-actions,
+  .panel-tools {
+    width: 100%;
+  }
+
+  .grant-hero-actions :deep(.el-button) {
+    flex: 1;
+    margin-left: 0;
+  }
+
+  .panel-tools {
+    flex-direction: column;
+  }
+
+  .grant-table-head {
+    flex-direction: column;
+  }
+
+  .grant-dialog :deep(.el-dialog__header),
+  .grant-dialog :deep(.el-dialog__body),
+  .grant-dialog :deep(.el-dialog__footer) {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .grant-transfer :deep(.el-transfer) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .grant-transfer :deep(.el-transfer-panel) {
+    width: 100% !important;
+  }
+
+  .grant-transfer :deep(.el-transfer-panel__body) {
+    min-height: 160px;
+    max-height: 220px;
+  }
+
+  .grant-transfer :deep(.el-transfer__buttons) {
+    display: flex !important;
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+    padding: 8px 0;
+  }
+
+  .grant-transfer :deep(.el-transfer__button) {
+    margin: 0 !important;
+  }
+
+  .dialog-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .dialog-footer-left {
+    justify-content: space-between;
+  }
+
+  .dialog-footer > div:last-child {
+    display: flex;
+  }
+
+  .dialog-footer > div:last-child :deep(.el-button) {
+    flex: 1;
+    margin-left: 0;
   }
 }
 </style>

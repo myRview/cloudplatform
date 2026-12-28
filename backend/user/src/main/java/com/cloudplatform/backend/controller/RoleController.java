@@ -1,7 +1,9 @@
 package com.cloudplatform.backend.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.cloudplatform.backend.common.Result;
+import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.dto.AssignRolePermissionRequest;
 import com.cloudplatform.backend.dto.RoleCreateRequest;
 import com.cloudplatform.backend.dto.RoleUpdateRequest;
@@ -29,7 +31,8 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/roles")
-@Tag(name = "角色管理", description = "角色的增删改查与权限配置")
+@SaCheckRole(RoleCode.ADMIN_CODE)
+@Tag(name = "角色管理", description = "角色的增删改查与权限配置（仅管理员）")
 public class RoleController {
 
     @Autowired

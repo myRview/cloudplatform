@@ -14,6 +14,10 @@ public enum RoleCode {
     USER("USER", "普通用户"),
     ;
 
+    /** 注解等需编译期常量处使用 */
+    public static final String ADMIN_CODE = "ADMIN";
+    public static final String USER_CODE = "USER";
+
     private final String code;
     private final String description;
 

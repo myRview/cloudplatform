@@ -1,7 +1,9 @@
 package com.cloudplatform.backend.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.cloudplatform.backend.common.Result;
+import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.dto.PermissionCreateRequest;
 import com.cloudplatform.backend.dto.PermissionUpdateRequest;
 import com.cloudplatform.backend.service.PermissionService;
@@ -27,7 +29,8 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/permissions")
-@Tag(name = "权限管理", description = "权限的增删改查接口")
+@SaCheckRole(RoleCode.ADMIN_CODE)
+@Tag(name = "权限管理", description = "权限的增删改查接口（仅管理员）")
 public class PermissionController {
 
     @Autowired

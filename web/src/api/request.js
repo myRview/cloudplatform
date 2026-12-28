@@ -35,7 +35,7 @@ export async function request(path, options = {}) {
   }
   const token = getToken()
   if (auth && token) {
-    // 拦截器直接读取 Authorization 作为 Redis key，不要加 Bearer 前缀
+    // Sa-Token 从 Authorization 请求头读取 Token，不要加 Bearer 前缀
     headers.Authorization = token
   }
 

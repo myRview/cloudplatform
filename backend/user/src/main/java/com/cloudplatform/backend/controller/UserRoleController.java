@@ -1,6 +1,8 @@
 package com.cloudplatform.backend.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.cloudplatform.backend.common.Result;
+import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.dto.AssignRoleRequest;
 import com.cloudplatform.backend.service.RoleService;
 import com.cloudplatform.backend.service.UserRoleService;
@@ -24,7 +26,8 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/user-roles")
-@Tag(name = "用户角色", description = "用户角色的分配与查询")
+@SaCheckRole(RoleCode.ADMIN_CODE)
+@Tag(name = "用户角色", description = "用户角色的分配与查询（仅管理员）")
 public class UserRoleController {
 
     @Autowired

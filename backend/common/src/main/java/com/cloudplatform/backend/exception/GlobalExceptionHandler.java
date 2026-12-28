@@ -1,5 +1,8 @@
 package com.cloudplatform.backend.exception;
 
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.exception.NotRoleException;
 import com.cloudplatform.backend.common.Result;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -23,6 +26,27 @@ public class GlobalExceptionHandler {
 	public Result<Void> handleGlobalException(BusinessException e) {
 		log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
 		return Result.fail(e.getCode(), e.getMessage());
+	}
+
+	/** Sa-Token 未登录 / Token 失效 */
+	@ExceptionHandler(NotLoginException.class)
+	public Result<Void> handleNotLogin(NotLoginException e) {
+		log.warn("未登录: type={}, message={}", e.getType(), e.getMessage());
+		return Result.fail(401, "请先登录");
+	}
+
+	/** Sa-Token 角色不足 */
+	@ExceptionHandler(NotRoleException.class)
+	public Result<Void> handleNotRole(NotRoleException e) {
+		log.warn("角色不足: role={}", e.getRole());
+		return Result.fail(403, "没有访问权限，需要角色：" + e.getRole());
+	}
+
+	/** Sa-Token 权限不足 */
+	@ExceptionHandler(NotPermissionException.class)
+	public Result<Void> handleNotPermission(NotPermissionException e) {
+		log.warn("权限不足: permission={}", e.getPermission());
+		return Result.fail(403, "没有访问权限，缺少权限：" + e.getPermission());
 	}
 
 	/** 参数校验异常 */

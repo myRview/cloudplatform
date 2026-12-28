@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import {
   ArrowDown,
   Expand,
@@ -12,18 +12,23 @@ import AiChatView from './views/AiChatView.vue'
 import DashboardView from './views/DashboardView.vue'
 import LoginView from './views/LoginView.vue'
 import PermissionManageView from './views/PermissionManageView.vue'
+import ProfileView from './views/ProfileView.vue'
 import RegisterView from './views/RegisterView.vue'
 import UserManageView from './views/UserManageView.vue'
 import { getCurrentUser, logout } from './api/auth'
 import { clearAllAuth, getCachedUser, getToken, setCachedUser } from './utils/auth'
 
 /* ---------------- 轻量 hash 路由（不引入 vue-router） ---------------- */
-const ROUTES = ['login', 'register', 'dashboard', 'ai-chat', 'users', 'permissions', 'settings']
+const ROUTES = ['login', 'register', 'dashboard', 'ai-chat', 'users', 'permissions', 'settings', 'profile']
+const ADMIN_ROUTES = ['dashboard', 'users', 'permissions', 'settings']
 const view = ref('login')
 const currentUser = ref(getCachedUser() || {})
 const collapsed = ref(false)
 const isMobile = ref(false)
 const assignTarget = ref(null)
+
+const isAdmin = computed(() => (currentUser.value?.roles || []).includes('ADMIN'))
+const defaultRoute = computed(() => (isAdmin.value ? 'dashboard' : 'ai-chat'))
 
 const menuItems = [
   { index: 'dashboard', title: '仪表盘', icon: 'Odometer' },
@@ -34,26 +39,43 @@ const menuItems = [
 ]
 
 const currentTitle = computed(
-  () => menuItems.find((item) => item.index === view.value)?.title ?? '',
+  () => menuItems.find((item) => item.index === view.value)?.title ?? '个人中心',
 )
 const displayName = computed(() => currentUser.value?.username || '用户')
 
+function saveCurrentUser(user) {
+  const next = {
+    id: user?.id,
+    username: user?.username,
+    roles: user?.roles || [],
+  }
+  currentUser.value = next
+  setCachedUser(next)
+}
+
 function routeFromHash() {
   const hash = window.location.hash.replace(/^#\/?/, '')
-  return ROUTES.includes(hash) ? hash : 'dashboard'
+  if (ROUTES.includes(hash)) return hash
+  return defaultRoute.value
 }
 
 function applyRoute() {
   const target = routeFromHash()
   const loggedIn = Boolean(getToken())
 
-  // 登录守卫：未登录只能访问登录/注册页；已登录访问认证页则回到仪表盘
+  // 登录守卫：未登录只能访问登录/注册页
   if (!loggedIn && target !== 'login' && target !== 'register') {
     view.value = 'login'
     return
   }
+  // 已登录访问认证页：管理员回工作台，普通用户直达 AI 助手
   if (loggedIn && (target === 'login' || target === 'register')) {
-    view.value = 'dashboard'
+    navigate(defaultRoute.value)
+    return
+  }
+  // 非管理员禁止进入管理后台
+  if (loggedIn && !isAdmin.value && ADMIN_ROUTES.includes(target)) {
+    navigate('ai-chat')
     return
   }
   view.value = target
@@ -91,12 +113,11 @@ onMounted(() => {
   syncViewport()
 
   if (getToken()) {
-    // 刷新页面后用 Token 恢复用户信息；失败交由请求层的 401 事件统一处理
+    // 刷新页面后用 Sa-Token 恢复用户信息与角色；失败交由请求层的 401 事件统一处理
     getCurrentUser()
       .then((user) => {
-        const next = { id: user.id, username: user.username }
-        currentUser.value = next
-        setCachedUser(next)
+        saveCurrentUser(user)
+        applyRoute()
       })
       .catch(() => {})
   }
@@ -111,8 +132,8 @@ onUnmounted(() => {
 
 /* ---------------- 登录 / 退出 ---------------- */
 function handleLoginSuccess(user) {
-  currentUser.value = { id: user.id, username: user.username }
-  navigate('dashboard')
+  saveCurrentUser(user)
+  navigate(defaultRoute.value)
 }
 
 async function handleLogout() {
@@ -141,11 +162,6 @@ function handleAssign(row) {
 function handleCommand(command) {
   if (command === 'logout') {
     handleLogout()
-  } else if (command === 'profile') {
-    ElMessageBox.alert(
-      `用户名：${displayName.value}\n用户 ID：${currentUser.value?.id ?? '-'}`,
-      '个人中心',
-    )
   } else {
     navigate(command)
   }
@@ -167,7 +183,16 @@ function handleCommand(command) {
   <AiChatView
     v-else-if="view === 'ai-chat'"
     :username="displayName"
+    :is-admin="isAdmin"
     @navigate="navigate"
+    @logout="handleLogout"
+  />
+  <ProfileView
+    v-else-if="view === 'profile'"
+    :user="currentUser"
+    :back-target="isAdmin ? 'dashboard' : 'ai-chat'"
+    @back="navigate(isAdmin ? 'dashboard' : 'ai-chat')"
+    @updated="saveCurrentUser"
     @logout="handleLogout"
   />
 

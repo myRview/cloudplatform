@@ -30,6 +30,7 @@ import {
 
 const props = defineProps({
   username: { type: String, default: '' },
+  isAdmin: { type: Boolean, default: false },
 })
 const emit = defineEmits(['navigate', 'logout'])
 
@@ -354,6 +355,7 @@ async function handleClearMemory() {
 function handleUserCommand(command) {
   if (command === 'logout') emit('logout')
   else if (command === 'dashboard') emit('navigate', 'dashboard')
+  else if (command === 'profile') emit('navigate', 'profile')
 }
 
 /* ---------------- 工具操作 ---------------- */
@@ -571,7 +573,8 @@ onBeforeUnmount(() => {
           <el-button link class="footer-more" :icon="MoreFilled" />
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="dashboard" :icon="HomeFilled">返回工作台</el-dropdown-item>
+              <el-dropdown-item command="profile" :icon="User">个人中心</el-dropdown-item>
+              <el-dropdown-item v-if="isAdmin" command="dashboard" :icon="HomeFilled">返回工作台</el-dropdown-item>
               <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
             </el-dropdown-menu>
           </template>
