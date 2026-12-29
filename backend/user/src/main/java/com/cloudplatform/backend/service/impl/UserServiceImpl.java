@@ -13,12 +13,19 @@ import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.config.SaTokenConst;
 import com.cloudplatform.backend.dto.*;
+import com.cloudplatform.backend.entity.LoginLogEntity;
 import com.cloudplatform.backend.entity.RoleEntity;
 import com.cloudplatform.backend.entity.UserEntity;
+import com.cloudplatform.backend.entity.UserRoleEntity;
+import com.cloudplatform.backend.enums.PermissionCode;
 import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.enums.UserStatus;
 import com.cloudplatform.backend.exception.BusinessException;
+import com.cloudplatform.backend.mapper.LoginLogMapper;
 import com.cloudplatform.backend.mapper.UserMapper;
+import com.cloudplatform.backend.mapper.UserRoleMapper;
+import com.cloudplatform.backend.utils.MaskUtil;
+import com.cloudplatform.backend.utils.RequestInfoUtil;
 import com.cloudplatform.backend.service.RoleService;
 import com.cloudplatform.backend.service.UserPermissionService;
 import com.cloudplatform.backend.service.UserRoleService;
@@ -31,10 +38,18 @@ import com.cloudplatform.backend.vo.RoleVO;
 import com.cloudplatform.backend.vo.UserVO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -44,6 +59,7 @@ import java.util.stream.Collectors;
  * 不再提供 count()/page() 等终结方法，终结操作统一由 IRepository 的
  * exists(Wrapper)、page(Page, Wrapper) 等方法提供，故这里显式构造 Wrapper。
  */
+@Slf4j
 @Service
 public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> implements UserService {
 
@@ -55,6 +71,15 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
     @Autowired
     private UserPermissionService userPermissionService;
+
+    @Autowired
+    private UserRoleMapper userRoleMapper;
+
+    @Autowired
+    private LoginLogMapper loginLogMapper;
+
+    private static final DateTimeFormatter DATE_TIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     /**
      * salt 字段 VARCHAR(32)，取 16 位随机串
@@ -104,6 +129,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         // 先确认存在，避免 updateById 影响 0 行却返回成功
         getOrThrow(id);
 
+        // 防御：列表回显的是脱敏值，若原样提交则视为未修改，避免掩码写回数据库
+        if (StrUtil.isNotBlank(request.getEmail()) && request.getEmail().contains("***")) {
+            request.setEmail(null);
+        }
+        if (StrUtil.isNotBlank(request.getPhone()) && request.getPhone().contains("***")) {
+            request.setPhone(null);
+        }
+
         if (StrUtil.isNotBlank(request.getPhone()) && !PhoneUtil.isPhone(request.getPhone())) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "手机号格式不正确");
         }
@@ -134,20 +167,115 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
     }
 
     @Override
-    public IPage<UserVO> page(long current, long size, String username) {
+    public IPage<UserVO> page(UserQueryRequest query) {
+        if (query == null) {
+            query = new UserQueryRequest();
+        }
+        long current = query.getCurrent() > 0 ? query.getCurrent() : 1;
+        long size = query.getSize() > 0 ? Math.min(query.getSize(), 200) : 10;
+        boolean canViewPlain = StpUtil.hasPermission(PermissionCode.USER_SENSITIVE_VIEW);
+
         LambdaQueryWrapper<UserEntity> wrapper = new LambdaQueryWrapper<UserEntity>()
-                .like(StrUtil.isNotBlank(username), UserEntity::getUsername, username);
+                .like(StrUtil.isNotBlank(query.getUsername()), UserEntity::getUsername, query.getUsername())
+                .eq(query.getStatus() != null, UserEntity::getStatus, query.getStatus())
+                .like(StrUtil.isNotBlank(query.getEmail()), UserEntity::getEmail, query.getEmail())
+                .like(StrUtil.isNotBlank(query.getPhone()), UserEntity::getPhone, query.getPhone())
+                .ge(StrUtil.isNotBlank(query.getCreateTimeStart()), UserEntity::getCreateTime,
+                        parseDateTime(query.getCreateTimeStart(), true))
+                .le(StrUtil.isNotBlank(query.getCreateTimeEnd()), UserEntity::getCreateTime,
+                        parseDateTime(query.getCreateTimeEnd(), false))
+                .orderByDesc(UserEntity::getCreateTime)
+                .orderByDesc(UserEntity::getId);
+
+        // 角色筛选（roleId / roleCode）：先定位匹配用户集合，再与主查询取交集
+        if (query.getRoleId() != null || StrUtil.isNotBlank(query.getRoleCode())) {
+            Integer roleId = query.getRoleId();
+            if (roleId == null) {
+                RoleEntity role = roleService.getByCode(query.getRoleCode());
+                if (role == null) {
+                    return emptyUserPage(current, size, canViewPlain);
+                }
+                roleId = role.getId();
+            }
+            List<Integer> matchedUserIds = userRoleMapper.selectList(
+                            new LambdaQueryWrapper<UserRoleEntity>()
+                                    .select(UserRoleEntity::getUserId)
+                                    .eq(UserRoleEntity::getRoleId, roleId))
+                    .stream().map(UserRoleEntity::getUserId).collect(Collectors.toList());
+            if (matchedUserIds.isEmpty()) {
+                return emptyUserPage(current, size, canViewPlain);
+            }
+            wrapper.in(UserEntity::getId, matchedUserIds);
+        }
+
         Page<UserEntity> page = page(Page.of(current, size), wrapper);
+        Map<Integer, List<RoleVO>> roleMap = batchRoles(page.getRecords().stream()
+                .map(UserEntity::getId).collect(Collectors.toList()));
+
         Page<UserVO> userPage = new Page<>();
         userPage.setCurrent(page.getCurrent());
         userPage.setSize(page.getSize());
         userPage.setTotal(page.getTotal());
         userPage.setRecords(page.getRecords().stream()
-                .map(item -> UserVO.of(item.getId(), item.getUsername(),
-                        item.getStatus(), item.getAvatarUrl(),
-                        item.getEmail(), item.getPhone(), item.getCreateTime())
-                ).collect(Collectors.toList()));
+                .map(item -> UserVO.from(item.getId(), item.getUsername(), item.getStatus(),
+                        item.getAvatarUrl(), item.getEmail(), item.getPhone(), item.getCreateTime(),
+                        roleMap.getOrDefault(item.getId(), Collections.emptyList()),
+                        item.getLastLoginTime(), item.getLastLoginIp(), canViewPlain))
+                .collect(Collectors.toList()));
         return userPage;
+    }
+
+    private IPage<UserVO> emptyUserPage(long current, long size, boolean canViewPlain) {
+        Page<UserVO> empty = new Page<>();
+        empty.setCurrent(current);
+        empty.setSize(size);
+        empty.setTotal(0);
+        empty.setRecords(Collections.emptyList());
+        return empty;
+    }
+
+    /** 批量查询用户角色，避免列表逐行查询 */
+    private Map<Integer, List<RoleVO>> batchRoles(List<Integer> userIds) {
+        Map<Integer, List<RoleVO>> result = new HashMap<>();
+        if (userIds == null || userIds.isEmpty()) {
+            return result;
+        }
+        List<UserRoleEntity> relations = userRoleMapper.selectList(
+                new LambdaQueryWrapper<UserRoleEntity>()
+                        .in(UserRoleEntity::getUserId, userIds));
+        if (relations.isEmpty()) {
+            return result;
+        }
+        Set<Integer> roleIds = relations.stream().map(UserRoleEntity::getRoleId)
+                .collect(Collectors.toSet());
+        Map<Integer, RoleVO> roleById = roleService.listByIds(roleIds).stream()
+                .filter(r -> Integer.valueOf(UserStatus.enabled.getCode()).equals(r.getStatus()))
+                .collect(Collectors.toMap(RoleEntity::getId, r ->
+                        RoleVO.of(r.getId(), r.getName(), r.getCode(), r.getDescription(),
+                                r.getStatus(), r.getCreateTime()), (a, b) -> a));
+        for (UserRoleEntity relation : relations) {
+            RoleVO role = roleById.get(relation.getRoleId());
+            if (role != null) {
+                result.computeIfAbsent(relation.getUserId(), k -> new ArrayList<>()).add(role);
+            }
+        }
+        return result;
+    }
+
+    private LocalDateTime parseDateTime(String value, boolean startOfDay) {
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+        String normalized = value.trim().replace('T', ' ');
+        if (normalized.length() == 10) {
+            normalized += startOfDay ? " 00:00:00" : " 23:59:59";
+        }
+        try {
+            return LocalDateTime.parse(normalized, DATE_TIME_FORMATTER);
+        } catch (DateTimeParseException e) {
+            throw new BusinessException(ResultCode.PARAM_ERROR,
+                    "时间格式不正确，应为 yyyy-MM-dd 或 yyyy-MM-dd HH:mm:ss");
+        }
     }
 
     @Override
@@ -173,57 +301,102 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
     @Override
     public LoginUserVO login(LoginRequest request) {
-        boolean flag = false;
-        LambdaQueryWrapper<UserEntity> queryWrapper = new LambdaQueryWrapper<>();
-        if (StrUtil.isNotBlank(request.getUsername())) {
-            queryWrapper.eq(UserEntity::getUsername, request.getUsername());
-            flag = true;
-        }
-        if (!flag && StrUtil.isNotBlank(request.getEmail())) {
-            if (!EmailUtil.isValidEmail(request.getEmail())) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, "邮箱格式不正确");
+        String identify = StrUtil.isNotBlank(request.getUsername()) ? request.getUsername()
+                : StrUtil.isNotBlank(request.getEmail()) ? request.getEmail() : request.getPhone();
+        String maskedIdentify = MaskUtil.maskText(identify);
+        String clientIp = RequestInfoUtil.getClientIp();
+        String userAgent = RequestInfoUtil.getUserAgent();
+        Integer logUserId = null;
+        String logUsername = maskedIdentify;
+
+        try {
+            boolean flag = false;
+            LambdaQueryWrapper<UserEntity> queryWrapper = new LambdaQueryWrapper<>();
+            if (StrUtil.isNotBlank(request.getUsername())) {
+                queryWrapper.eq(UserEntity::getUsername, request.getUsername());
+                flag = true;
             }
-            queryWrapper.eq(UserEntity::getEmail, request.getEmail());
-            flag = true;
-        }
-        if (!flag && StrUtil.isNotBlank(request.getPhone())) {
-            if (!PhoneUtil.isPhone(request.getPhone())) {
-                throw new BusinessException(ResultCode.PARAM_ERROR, "手机号格式不正确");
+            if (!flag && StrUtil.isNotBlank(request.getEmail())) {
+                if (!EmailUtil.isValidEmail(request.getEmail())) {
+                    throw new BusinessException(ResultCode.PARAM_ERROR, "邮箱格式不正确");
+                }
+                queryWrapper.eq(UserEntity::getEmail, request.getEmail());
+                flag = true;
             }
-            queryWrapper.eq(UserEntity::getPhone, request.getPhone());
-            flag = true;
-        }
-        if (!flag) {
-            throw new BusinessException(ResultCode.PARAM_ERROR, "用户名、邮箱或手机号不能为空");
-        }
+            if (!flag && StrUtil.isNotBlank(request.getPhone())) {
+                if (!PhoneUtil.isPhone(request.getPhone())) {
+                    throw new BusinessException(ResultCode.PARAM_ERROR, "手机号格式不正确");
+                }
+                queryWrapper.eq(UserEntity::getPhone, request.getPhone());
+                flag = true;
+            }
+            if (!flag) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "用户名、邮箱或手机号不能为空");
+            }
 
-        UserEntity user = this.getOne(queryWrapper);
-        if (user == null) {
-            throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
-        }
-        if (!Integer.valueOf(UserStatus.enabled.getCode()).equals(user.getStatus())) {
-            throw new BusinessException(ResultCode.FORBIDDEN, "账号已被禁用");
-        }
+            UserEntity user = this.getOne(queryWrapper);
+            if (user == null) {
+                throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+            }
+            logUserId = user.getId();
+            logUsername = user.getUsername();
+            if (!Integer.valueOf(UserStatus.enabled.getCode()).equals(user.getStatus())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "账号已被禁用");
+            }
 
-        String sha256 = SecureUtil.sha256(request.getPassword() + user.getSalt());
-        if (!user.getPassword().equals(sha256)) {
-            throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+            String sha256 = SecureUtil.sha256(request.getPassword() + user.getSalt());
+            if (!user.getPassword().equals(sha256)) {
+                throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+            }
+
+            // 回写最后登录时间与 IP（供用户列表展示）
+            UserEntity loginUpdate = new UserEntity();
+            loginUpdate.setId(user.getId());
+            loginUpdate.setLastLoginTime(LocalDateTime.now());
+            loginUpdate.setLastLoginIp(clientIp);
+            updateById(loginUpdate);
+            user.setLastLoginTime(loginUpdate.getLastLoginTime());
+            user.setLastLoginIp(clientIp);
+
+            // Sa-Token 签发登录态，并写入会话信息供各服务共享
+            StpUtil.login(user.getId());
+            List<String> roles = roleService.listRolesByUserId(user.getId()).stream()
+                    .map(RoleVO::getCode)
+                    .collect(Collectors.toList());
+            StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
+            StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
+            writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 1, null);
+
+            LoginUserVO loginUser = new LoginUserVO();
+            loginUser.setId(user.getId());
+            loginUser.setUsername(user.getUsername());
+            loginUser.setToken(StpUtil.getTokenValue());
+            loginUser.setRoles(roles);
+            loginUser.setPermissions(StpUtil.getPermissionList());
+            return loginUser;
+        } catch (BusinessException e) {
+            writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 0, e.getMessage());
+            throw e;
         }
+    }
 
-        // Sa-Token 签发登录态，并写入会话信息供各服务共享
-        StpUtil.login(user.getId());
-        List<String> roles = roleService.listRolesByUserId(user.getId()).stream()
-                .map(RoleVO::getCode)
-                .collect(Collectors.toList());
-        StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
-        StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
-
-        LoginUserVO loginUser = new LoginUserVO();
-        loginUser.setId(user.getId());
-        loginUser.setUsername(user.getUsername());
-        loginUser.setToken(StpUtil.getTokenValue());
-        loginUser.setRoles(roles);
-        return loginUser;
+    /** 记录登录日志（失败不影响主流程，登录标识必须为脱敏值） */
+    private void writeLoginLog(Integer userId, String username, String maskedIdentify,
+                               String clientIp, String userAgent, int status, String failureReason) {
+        try {
+            LoginLogEntity entity = new LoginLogEntity();
+            entity.setUserId(userId);
+            entity.setUsername(username);
+            entity.setLoginIdentify(maskedIdentify);
+            entity.setClientIp(clientIp);
+            entity.setUserAgent(userAgent);
+            entity.setStatus(status);
+            entity.setFailureReason(failureReason);
+            entity.setCreateTime(LocalDateTime.now());
+            loginLogMapper.insert(entity);
+        } catch (Exception e) {
+            log.warn("登录日志写入失败：userId={}, ip={}", userId, clientIp, e);
+        }
     }
 
     @Override

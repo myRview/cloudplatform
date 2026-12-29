@@ -7,6 +7,7 @@ import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.dto.PasswordRequest;
 import com.cloudplatform.backend.dto.UserCreateRequest;
+import com.cloudplatform.backend.dto.UserQueryRequest;
 import com.cloudplatform.backend.dto.UserUpdateRequest;
 import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.service.UserService;
@@ -63,11 +64,14 @@ public class UserController {
     }
 
     @GetMapping("/page")
-    @Operation(summary = "分页查询用户", description = "支持按用户名模糊查询，默认第 1 页、每页 10 条。")
-    public Result<IPage<UserVO>> page(
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long size,
-            @RequestParam(required = false) String username) {
-        return Result.ok(userService.page(current, size, username));
+    @Operation(summary = "分页查询用户", description = "支持状态、角色、邮箱/手机号、注册时间范围筛选；邮箱与手机号默认脱敏，返回角色及最后登录时间/IP。")
+    public Result<IPage<UserVO>> page(@ModelAttribute UserQueryRequest query) {
+        return Result.ok(userService.page(query));
+    }
+
+    @GetMapping("/count")
+    @Operation(summary = "查询用户总数")
+    public Result<Long> count() {
+        return Result.ok(userService.count());
     }
 }

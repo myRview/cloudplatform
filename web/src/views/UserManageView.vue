@@ -1,34 +1,64 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Edit, Key, Plus, Refresh, Search, User } from '@element-plus/icons-vue'
+import {
+  Delete, Edit, View, Key, Plus, Refresh, Search, User, Document,
+} from '@element-plus/icons-vue'
 import {
   createUser,
   deleteUser,
+  fetchUserPlain,
   fetchUsers,
   updatePassword,
   updateUser,
 } from '../api/user'
 import { createAdmin } from '../api/auth'
+import { fetchAllRoles } from '../api/permission'
 
-const emit = defineEmits(['assign'])
+const emit = defineEmits(['assign', 'navigate'])
 
-/* ---------------- 列表与分页（服务端分页） ---------------- */
+/* ---------------- 多条件筛选与分页（服务端分页） ---------------- */
 const loading = ref(false)
-const keyword = ref('')
+const roles = ref([])
+const dateRange = ref([])
+const filters = reactive({
+  username: '',
+  status: null,
+  roleId: null,
+  email: '',
+  phone: '',
+  createTimeStart: '',
+  createTimeEnd: '',
+})
 const currentPage = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
 const users = ref([])
 
+function buildQuery() {
+  const query = {
+    current: currentPage.value,
+    size: pageSize.value,
+    username: filters.username.trim(),
+    status: filters.status,
+    roleId: filters.roleId,
+    email: filters.email.trim(),
+    phone: filters.phone.trim(),
+    createTimeStart: filters.createTimeStart,
+    createTimeEnd: filters.createTimeEnd,
+  }
+  Object.keys(query).forEach((key) => {
+    if (query[key] === '' || query[key] === null || query[key] === undefined) {
+      delete query[key]
+    }
+  })
+  return query
+}
+
 async function loadUsers() {
   loading.value = true
   try {
-    const page = await fetchUsers({
-      current: currentPage.value,
-      size: pageSize.value,
-      username: keyword.value.trim(),
-    })
+    const page = await fetchUsers(buildQuery())
     users.value = page?.records || []
     total.value = Number(page?.total || 0)
   } catch (error) {
@@ -38,8 +68,27 @@ async function loadUsers() {
   }
 }
 
+function handleSearch() {
+  currentPage.value = 1
+  loadUsers()
+}
+
+function handleResetFilters() {
+  Object.assign(filters, {
+    username: '', status: null, roleId: null, email: '', phone: '',
+    createTimeStart: '', createTimeEnd: '',
+  })
+  dateRange.value = []
+  handleSearch()
+}
+
+watch(dateRange, (range) => {
+  filters.createTimeStart = range?.[0] || ''
+  filters.createTimeEnd = range?.[1] || ''
+})
+
 let searchTimer
-watch(keyword, () => {
+watch(() => filters.username, () => {
   window.clearTimeout(searchTimer)
   searchTimer = window.setTimeout(() => {
     currentPage.value = 1
@@ -49,7 +98,54 @@ watch(keyword, () => {
 
 watch([currentPage, pageSize], loadUsers)
 
-onMounted(loadUsers)
+onMounted(async () => {
+  await loadUsers()
+  try {
+    roles.value = (await fetchAllRoles()) || []
+  } catch {
+    roles.value = []
+  }
+})
+
+function roleNames(row) {
+  return (row.roles || []).map((r) => r.name || r.code).join('、') || '-'
+}
+
+/* ---------------- 敏感信息明文查看（需权限并留痕） ---------------- */
+const plainDialogVisible = ref(false)
+const plainLoading = ref(false)
+const plainInfo = ref(null)
+const plainRow = ref(null)
+
+async function handleViewPlain(row) {
+  plainRow.value = row
+  plainInfo.value = null
+  plainDialogVisible.value = true
+  plainLoading.value = true
+  try {
+    plainInfo.value = await fetchUserPlain(row.id)
+  } catch (error) {
+    ElMessage.error(error.message || '查看明文失败')
+    plainDialogVisible.value = false
+  } finally {
+    plainLoading.value = false
+  }
+}
+
+function handleEditFromPlain() {
+  const plain = plainInfo.value
+  Object.assign(form, defaultForm(), plainRow.value)
+  form.email = plain?.email || ''
+  form.phone = plain?.phone || ''
+  plainDialogVisible.value = false
+  dialogMode.value = 'edit'
+  dialogTitle.value = `编辑用户 - ${plainRow.value.username}`
+  dialogVisible.value = true
+}
+
+function handleOpenAudit() {
+  emit('navigate', 'sensitive-audit')
+}
 
 /* ---------------- 新增 / 编辑弹窗 ---------------- */
 const dialogVisible = ref(false)
@@ -70,25 +166,25 @@ const defaultForm = () => ({
 
 const form = reactive(defaultForm())
 
-const rules = {
+const rules = computed(() => ({
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
     { max: 50, message: '用户名长度不能超过 50', trigger: 'blur' },
   ],
   password: [
-    { required: true, message: '请输入密码', trigger: 'blur' },
+    { required: dialogMode.value === 'create', message: '请输入密码', trigger: 'blur' },
     { max: 100, message: '密码长度不能超过 100', trigger: 'blur' },
   ],
   email: [
-    { required: true, message: '请输入邮箱', trigger: 'blur' },
+    { required: dialogMode.value === 'create', message: '请输入邮箱', trigger: 'blur' },
     { type: 'email', message: '邮箱格式不正确', trigger: ['blur', 'change'] },
     { max: 100, message: '邮箱长度不能超过 100', trigger: 'blur' },
   ],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
+    { required: dialogMode.value === 'create', message: '请输入手机号', trigger: 'blur' },
     { pattern: /^1[3-9]\d{9}$/, message: '请输入正确的手机号', trigger: 'blur' },
   ],
-}
+}))
 
 function handleCreate() {
   Object.assign(form, defaultForm())
@@ -98,7 +194,10 @@ function handleCreate() {
 }
 
 function handleEdit(row) {
+  // 列表返回脱敏值，编辑框不回填掩码；留空表示不修改，需修改明文可先点「查看明文」
   Object.assign(form, defaultForm(), row)
+  form.email = ''
+  form.phone = ''
   dialogMode.value = 'edit'
   dialogTitle.value = `编辑用户 - ${row.username}`
   dialogVisible.value = true
@@ -123,13 +222,14 @@ async function handleSubmit() {
       })
       ElMessage.success('用户创建成功')
     } else {
-      // 后端仅更新非 null 字段，且不支持在此修改用户名与密码
-      await updateUser(form.id, {
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        avatarUrl: form.avatarUrl.trim(),
+      // 仅传非空字段，避免把脱敏掩码或空值写回数据库
+      const payload = {
         status: form.status,
-      })
+        avatarUrl: form.avatarUrl?.trim() || '',
+      }
+      if (form.email?.trim()) payload.email = form.email.trim()
+      if (form.phone?.trim()) payload.phone = form.phone.trim()
+      await updateUser(form.id, payload)
       ElMessage.success('用户信息已更新')
     }
     dialogVisible.value = false
@@ -278,7 +378,6 @@ async function handleDelete(row) {
   try {
     await deleteUser(row.id)
     ElMessage.success('删除成功')
-    // 当前页只剩一条记录时回退一页，避免出现空白页
     if (users.value.length === 1 && currentPage.value > 1) {
       currentPage.value -= 1
     } else {
@@ -292,15 +391,50 @@ async function handleDelete(row) {
 
 <template>
   <el-card shadow="never">
-    <div class="toolbar">
+    <div class="filter-panel">
       <el-input
-        v-model="keyword"
-        placeholder="搜索用户名"
+        v-model="filters.username"
+        placeholder="用户名"
         clearable
         :prefix-icon="Search"
-        class="search-input"
+        class="filter-item"
       />
+      <el-select v-model="filters.status" placeholder="状态" clearable class="filter-item filter-small">
+        <el-option label="启用" :value="1" />
+        <el-option label="禁用" :value="0" />
+      </el-select>
+      <el-select v-model="filters.roleId" placeholder="角色" clearable class="filter-item filter-small">
+        <el-option v-for="role in roles" :key="role.id" :label="role.name || role.code" :value="role.id" />
+      </el-select>
+      <el-input
+        v-model="filters.email"
+        placeholder="邮箱"
+        clearable
+        class="filter-item"
+      />
+      <el-input
+        v-model="filters.phone"
+        placeholder="手机号"
+        clearable
+        class="filter-item"
+      />
+      <el-date-picker
+        v-model="dateRange"
+        type="daterange"
+        value-format="YYYY-MM-DD"
+        range-separator="至"
+        start-placeholder="注册开始"
+        end-placeholder="注册结束"
+        class="filter-item filter-date"
+      />
+      <el-button type="primary" :icon="Search" @click="handleSearch">查询</el-button>
+      <el-button :icon="Refresh" @click="handleResetFilters">重置</el-button>
+    </div>
+
+    <div class="toolbar">
+      <span class="toolbar-tip">手机号与邮箱默认脱敏展示；查看明文需授权并自动留痕</span>
       <div class="toolbar-actions">
+        <el-button :icon="Document" @click="handleOpenAudit">敏感信息审计</el-button>
         <el-button :icon="Refresh" @click="loadUsers">刷新</el-button>
         <el-button :icon="User" @click="handleCreateAdmin">新增管理员</el-button>
         <el-button type="primary" :icon="Plus" @click="handleCreate">新增用户</el-button>
@@ -309,19 +443,35 @@ async function handleDelete(row) {
 
     <el-table v-loading="loading" :data="users" border stripe style="width: 100%">
       <el-table-column prop="id" label="ID" width="70" align="center" />
-      <el-table-column prop="username" label="用户名" min-width="120" show-overflow-tooltip />
-      <el-table-column prop="email" label="邮箱" min-width="180" show-overflow-tooltip />
-      <el-table-column prop="phone" label="手机号" min-width="130" />
-      <el-table-column label="状态" width="90" align="center">
+      <el-table-column prop="username" label="用户名" min-width="110" show-overflow-tooltip />
+      <el-table-column label="角色" min-width="130">
+        <template #default="{ row }">
+          <el-tag v-for="role in row.roles || []" :key="role.id" size="small" class="role-tag">
+            {{ role.name || role.code }}
+          </el-tag>
+          <span v-if="!row.roles || !row.roles.length">-</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="email" label="邮箱（脱敏）" min-width="160" show-overflow-tooltip />
+      <el-table-column prop="phone" label="手机号（脱敏）" min-width="130" />
+      <el-table-column label="状态" width="80" align="center">
         <template #default="{ row }">
           <el-tag :type="row.status === 1 ? 'success' : 'info'">
             {{ row.status === 1 ? '启用' : '禁用' }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="createTime" label="创建时间" min-width="170" align="center" />
-      <el-table-column label="操作" width="260" align="center" fixed="right">
+      <el-table-column prop="lastLoginTime" label="最后登录时间" min-width="160" align="center" />
+      <el-table-column prop="lastLoginIp" label="最后登录 IP" min-width="130" show-overflow-tooltip />
+      <el-table-column prop="createTime" label="注册时间" min-width="160" align="center" />
+      <el-table-column label="操作" width="320" align="center" fixed="right">
         <template #default="{ row }">
+          <el-button
+            v-if="row.canViewPlain"
+            link type="primary" size="small" :icon="View" @click="handleViewPlain(row)"
+          >
+            明文
+          </el-button>
           <el-button link type="primary" size="small" :icon="Edit" @click="handleEdit(row)">
             编辑
           </el-button>
@@ -352,6 +502,32 @@ async function handleDelete(row) {
       />
     </div>
 
+    <!-- 敏感信息明文查看 -->
+    <el-dialog v-model="plainDialogVisible" title="查看敏感信息明文（本次操作已留痕）" width="460px">
+      <el-alert
+        type="warning"
+        :closable="false"
+        show-icon
+        title="明文查看受权限控制，操作人、目标用户、IP 与时间将记入审计日志。"
+        class="plain-alert"
+      />
+      <div v-loading="plainLoading" class="plain-content">
+        <template v-if="plainInfo">
+          <div class="plain-row"><span>用户名：</span><strong>{{ plainInfo.username }}</strong></div>
+          <div class="plain-row"><span>手机号：</span><strong>{{ plainInfo.phone || '-' }}</strong></div>
+          <div class="plain-row"><span>邮箱：</span><strong>{{ plainInfo.email || '-' }}</strong></div>
+          <div class="plain-row muted">留痕编号：{{ plainInfo.auditId }} · 查看时间：{{ plainInfo.viewedAt }}</div>
+        </template>
+      </div>
+      <template #footer>
+        <el-button @click="plainDialogVisible = false">关闭</el-button>
+        <el-button type="primary" :disabled="!plainInfo" @click="handleEditFromPlain">
+          编辑此用户
+        </el-button>
+      </template>
+    </el-dialog>
+
+
     <!-- 新增 / 编辑 -->
     <el-dialog
       v-model="dialogVisible"
@@ -378,10 +554,17 @@ async function handleDelete(row) {
           />
         </el-form-item>
         <el-form-item label="邮箱" prop="email">
-          <el-input v-model="form.email" placeholder="请输入邮箱" />
+          <el-input
+            v-model="form.email"
+            :placeholder="dialogMode === 'edit' ? '留空表示不修改；填写则覆盖为明文' : '请输入邮箱'"
+          />
         </el-form-item>
         <el-form-item label="手机号" prop="phone">
-          <el-input v-model="form.phone" placeholder="请输入手机号" maxlength="11" />
+          <el-input
+            v-model="form.phone"
+            :placeholder="dialogMode === 'edit' ? '留空表示不修改；填写则覆盖为明文' : '请输入手机号'"
+            maxlength="11"
+          />
         </el-form-item>
         <el-form-item label="头像地址" prop="avatarUrl">
           <el-input v-model="form.avatarUrl" placeholder="选填，头像 URL" />
@@ -465,6 +648,28 @@ async function handleDelete(row) {
 </template>
 
 <style scoped>
+.filter-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.filter-item {
+  width: 180px;
+}
+
+.filter-small {
+  width: 120px;
+}
+
+.filter-date {
+  width: 260px;
+}
+
 .toolbar {
   display: flex;
   justify-content: space-between;
@@ -474,13 +679,44 @@ async function handleDelete(row) {
   flex-wrap: wrap;
 }
 
-.search-input {
-  width: 260px;
+.toolbar-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .toolbar-actions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.role-tag {
+  margin-right: 4px;
+}
+
+.plain-alert {
+  margin-bottom: 16px;
+}
+
+.plain-content {
+  min-height: 90px;
+}
+
+.plain-row {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 14px;
+}
+
+.plain-row span {
+  color: var(--el-text-color-secondary);
+}
+
+.plain-row.muted {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 
 .pagination {
@@ -490,7 +726,9 @@ async function handleDelete(row) {
 }
 
 @media (max-width: 768px) {
-  .search-input {
+  .filter-item,
+  .filter-small,
+  .filter-date {
     width: 100%;
   }
 

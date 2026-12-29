@@ -25,8 +25,8 @@ public interface UserService extends IService<UserEntity> {
 	/** 按 ID 查询，不存在时抛业务异常 */
 	UserVO getOrThrow(Integer id);
 
-	/** 分页查询，支持按用户名模糊匹配 */
-	IPage<UserVO> page(long current, long size, String username);
+	/** 分页查询，支持状态、角色、邮箱/手机号、注册时间范围等多条件筛选，响应默认脱敏并附带角色与最后登录信息 */
+	IPage<UserVO> page(UserQueryRequest query);
 
 	Boolean updatePassword(PasswordRequest request);
 

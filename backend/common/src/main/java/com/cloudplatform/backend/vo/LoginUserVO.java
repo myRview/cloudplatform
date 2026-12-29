@@ -21,4 +21,7 @@ public class LoginUserVO {
     @Schema(description = "角色标识列表")
     private List<String> roles;
 
+    @Schema(description = "生效权限码列表（管理员包含通配符 *）")
+    private List<String> permissions;
+
 }

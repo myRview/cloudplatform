@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   ArrowDown,
+  Document,
   Expand,
   Fold,
   Platform,
@@ -14,33 +15,47 @@ import LoginView from './views/LoginView.vue'
 import PermissionManageView from './views/PermissionManageView.vue'
 import ProfileView from './views/ProfileView.vue'
 import RegisterView from './views/RegisterView.vue'
+import SensitiveAuditView from './views/SensitiveAuditView.vue'
 import UserManageView from './views/UserManageView.vue'
 import { getCurrentUser, logout } from './api/auth'
 import { clearAllAuth, getCachedUser, getToken, setCachedUser } from './utils/auth'
+import { hasPermission, SENSITIVE_AUDIT_PERMISSION } from './utils/permission'
 
 /* ---------------- 轻量 hash 路由（不引入 vue-router） ---------------- */
-const ROUTES = ['login', 'register', 'dashboard', 'ai-chat', 'users', 'permissions', 'settings', 'profile']
+const ROUTES = [
+  'login', 'register', 'dashboard', 'ai-chat', 'users',
+  'permissions', 'sensitive-audit', 'settings', 'profile',
+]
 const ADMIN_ROUTES = ['dashboard', 'users', 'permissions', 'settings']
 const view = ref('login')
 const currentUser = ref(getCachedUser() || {})
+const permissionReady = ref(false)
 const collapsed = ref(false)
 const isMobile = ref(false)
 const assignTarget = ref(null)
 
 const isAdmin = computed(() => (currentUser.value?.roles || []).includes('ADMIN'))
 const defaultRoute = computed(() => (isAdmin.value ? 'dashboard' : 'ai-chat'))
+const canViewSensitiveAudit = computed(() =>
+  hasPermission(currentUser.value?.permissions, SENSITIVE_AUDIT_PERMISSION),
+)
 
-const menuItems = [
+const menuItems = computed(() => [
   { index: 'dashboard', title: '仪表盘', icon: 'Odometer' },
   { index: 'ai-chat', title: 'AI 助手', icon: 'ChatDotRound' },
   { index: 'users', title: '用户管理', icon: 'User' },
   { index: 'permissions', title: '权限管理', icon: 'Lock' },
+  ...(canViewSensitiveAudit.value
+    ? [{ index: 'sensitive-audit', title: '敏感信息审计', icon: 'Document' }]
+    : []),
   { index: 'settings', title: '系统设置', icon: 'Setting' },
-]
+])
 
-const currentTitle = computed(
-  () => menuItems.find((item) => item.index === view.value)?.title ?? '个人中心',
-)
+const currentTitle = computed(() => {
+  const found = menuItems.value.find((item) => item.index === view.value)
+  if (found) return found.title
+  return view.value === 'sensitive-audit' ? '敏感信息审计' : '个人中心'
+})
 const displayName = computed(() => currentUser.value?.username || '用户')
 
 function saveCurrentUser(user) {
@@ -48,9 +63,11 @@ function saveCurrentUser(user) {
     id: user?.id,
     username: user?.username,
     roles: user?.roles || [],
+    permissions: user?.permissions || [],
   }
   currentUser.value = next
   setCachedUser(next)
+  permissionReady.value = true
 }
 
 function routeFromHash() {
@@ -78,6 +95,15 @@ function applyRoute() {
     navigate('ai-chat')
     return
   }
+  // 敏感信息审计页：需具备 system:user:sensitive:view 权限（等待用户权限加载完成后再判定）
+  if (target === 'sensitive-audit') {
+    if (!permissionReady.value) return
+    if (!canViewSensitiveAudit.value) {
+      ElMessage.warning('无权查看敏感信息审计页面')
+      navigate(defaultRoute.value)
+      return
+    }
+  }
   view.value = target
 }
 
@@ -97,6 +123,7 @@ function handleHashChange() {
 function handleUnauthorized(event) {
   clearAllAuth()
   currentUser.value = {}
+  permissionReady.value = false
   navigate('login')
   ElMessage.warning(event?.detail?.message || '登录已过期，请重新登录')
 }
@@ -113,13 +140,19 @@ onMounted(() => {
   syncViewport()
 
   if (getToken()) {
-    // 刷新页面后用 Sa-Token 恢复用户信息与角色；失败交由请求层的 401 事件统一处理
+    // 刷新页面后用 Sa-Token 恢复用户信息、角色与权限；失败交由请求层的 401 事件统一处理
     getCurrentUser()
       .then((user) => {
         saveCurrentUser(user)
+      })
+      .catch(() => {
+        permissionReady.value = true
+      })
+      .finally(() => {
         applyRoute()
       })
-      .catch(() => {})
+  } else {
+    permissionReady.value = true
   }
   applyRoute()
 })
@@ -144,6 +177,7 @@ async function handleLogout() {
   }
   clearAllAuth()
   currentUser.value = {}
+  permissionReady.value = false
   navigate('login')
   ElMessage.success('已退出登录')
 }
@@ -253,10 +287,15 @@ function handleCommand(command) {
         <UserManageView
           v-else-if="view === 'users'"
           @assign="handleAssign"
+          @navigate="navigate"
         />
         <PermissionManageView
           v-else-if="view === 'permissions'"
           :target-user="assignTarget"
+        />
+        <SensitiveAuditView
+          v-else-if="view === 'sensitive-audit'"
+          :current-user-id="currentUser?.id"
         />
         <el-card v-else shadow="never">
           <el-empty :description="`「${currentTitle}」模块待建设`" />

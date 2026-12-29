@@ -39,6 +39,7 @@ public class SaLoginInterceptor extends SaInterceptor {
             if (roles instanceof List<?> list) {
                 user.setRoles(list.stream().map(String::valueOf).toList());
             }
+            user.setPermissions(StpUtil.getPermissionList());
             LoginUserContext.setCurrentUser(user);
         }
         return pass;

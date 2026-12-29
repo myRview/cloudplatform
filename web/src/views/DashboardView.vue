@@ -1,7 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { ChatDotRound, User } from '@element-plus/icons-vue'
-import { fetchUsers } from '../api/user'
+import { fetchUserCount } from '../api/user'
 
 const emit = defineEmits(['navigate'])
 
@@ -11,8 +11,7 @@ const loading = ref(false)
 async function loadStat() {
   loading.value = true
   try {
-    const page = await fetchUsers({ current: 1, size: 1 })
-    userTotal.value = Number(page?.total || 0)
+    userTotal.value = Number(await fetchUserCount()) || 0
   } catch {
     userTotal.value = 0
   } finally {

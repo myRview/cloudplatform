@@ -40,4 +40,10 @@ public class UserEntity extends BaseEntity {
 
 	/** 手机号 */
 	private String phone;
+
+	/** 最后登录时间 */
+	private java.time.LocalDateTime lastLoginTime;
+
+	/** 最后登录 IP */
+	private String lastLoginIp;
 }
