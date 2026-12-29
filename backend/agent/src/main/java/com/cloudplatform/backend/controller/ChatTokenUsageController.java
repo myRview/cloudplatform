@@ -1,0 +1,51 @@
+package com.cloudplatform.backend.controller;
+
+import cn.dev33.satoken.annotation.SaCheckLogin;
+import cn.dev33.satoken.annotation.SaCheckRole;
+import com.cloudplatform.backend.common.Result;
+import com.cloudplatform.backend.enums.RoleCode;
+import com.cloudplatform.backend.service.ChatTokenUsageService;
+import com.cloudplatform.backend.service.ChatSessionService;
+import com.cloudplatform.backend.vo.ChatTokenUsageVO;
+import com.cloudplatform.backend.vo.ChatUsageStatsVO;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@Tag(name = "问答用量统计", description = "每次问答 token 消耗明细与汇总")
+@RestController
+@RequestMapping("/usage")
+public class ChatTokenUsageController {
+
+    @Autowired
+    private ChatTokenUsageService chatTokenUsageService;
+
+    @Autowired
+    private ChatSessionService chatSessionService;
+
+    @SaCheckLogin
+    @Operation(summary = "查询当前用户的 token 消耗汇总（按模型分组）")
+    @GetMapping("/stats")
+    public Result<ChatUsageStatsVO> stats() {
+        return Result.ok(chatTokenUsageService.stats());
+    }
+
+    @SaCheckLogin
+    @Operation(summary = "查询指定会话的 token 消耗明细")
+    @GetMapping("/list")
+    public Result<List<ChatTokenUsageVO>> list(@RequestParam String sessionId) {
+        chatSessionService.checkOwner(sessionId);
+        return Result.ok(chatTokenUsageService.listBySession(sessionId));
+    }
+
+    @SaCheckRole(RoleCode.ADMIN_CODE)
+    @Operation(summary = "查询模型消耗明细")
+    @GetMapping("/model")
+    public Result<List<ChatTokenUsageVO>> selectListByModel(@RequestParam String model) {
+        return Result.ok(chatTokenUsageService.selectListByModel(model));
+    }
+
+}

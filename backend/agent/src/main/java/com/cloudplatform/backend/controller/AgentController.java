@@ -6,10 +6,14 @@ import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.dto.AgentChatRequest;
 import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.factory.ModelChatServiceRegistry;
+import com.cloudplatform.backend.entity.ChatSessionEntity;
 import com.cloudplatform.backend.memory.MysqlChatMemoryStore;
 import com.cloudplatform.backend.service.ChatSessionService;
+import com.cloudplatform.backend.service.ChatTokenUsageService;
 import com.cloudplatform.backend.service.ModelChatService;
 import com.cloudplatform.backend.vo.ChatMessageVO;
+import com.cloudplatform.backend.vo.ChatTokenUsageVO;
+import cn.hutool.json.JSONUtil;
 import dev.langchain4j.data.image.Image;
 import dev.langchain4j.data.message.*;
 import dev.langchain4j.model.openai.OpenAiImageModel;
@@ -18,6 +22,7 @@ import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.output.TokenUsage;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.util.StringUtils;
@@ -28,7 +33,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
+@Slf4j
 @Tag(name = "智能助手", description = "智能助手相关接口")
 @RestController
 public class AgentController {
@@ -45,7 +52,10 @@ public class AgentController {
     @Autowired
     private ModelChatServiceRegistry modelChatServiceRegistry;
 
-    @Operation(summary = "智能助手聊天接口（SSE 流式输出，支持指定模型）")
+    @Autowired
+    private ChatTokenUsageService chatTokenUsageService;
+
+    @Operation(summary = "智能助手聊天接口（SSE 流式输出，支持指定模型，末尾下发 token_usage 事件）")
     @PostMapping("/chat")
     public Flux<ServerSentEvent<String>> chat(@RequestBody AgentChatRequest request) {
         String message = request.getMessage();
@@ -60,11 +70,42 @@ public class AgentController {
         if (StrUtil.isBlank(sessionId)) {
             sessionId = UUID.randomUUID().toString();
         }
-        chatSessionService.getOrCreate(sessionId, title);
-        ModelChatService modelChatService = modelChatServiceRegistry.resolve(
-                request.getModel(), request.getTemperature());
-        return modelChatService.chatWithStream(sessionId, message)
-                .map(chunk -> ServerSentEvent.<String>builder().data(chunk).build());
+        ChatSessionEntity session = chatSessionService.getOrCreate(sessionId, title);
+        final String finalSessionId = sessionId;
+        final String modelName = request.getModel();
+        long startedAt = System.currentTimeMillis();
+        AtomicReference<TokenUsage> usageRef = new AtomicReference<>();
+        AtomicReference<ChatTokenUsageVO> savedUsageRef = new AtomicReference<>();
+        ModelChatService modelChatService = modelChatServiceRegistry.resolveWithUsageListener(
+                modelName, request.getTemperature(), usageRef::set);
+
+        Flux<String> answerFlux = modelChatService.chatWithStream(sessionId, message)
+                .doOnComplete(() -> {
+                    try {
+                        int latencyMs = (int) (System.currentTimeMillis() - startedAt);
+                        savedUsageRef.set(chatTokenUsageService.record(
+                                finalSessionId, session.getUserId(), modelName, usageRef.get(), latencyMs));
+                    } catch (Exception e) {
+                        // 用量落库失败不应影响已经流式输出的正文
+                        log.error("会话 {} 记录 token 用量失败", finalSessionId, e);
+                    }
+                })
+                .doOnError(e -> log.warn("会话 {} 流式问答异常，未记录 token 用量", finalSessionId, e));
+
+        // 文本块使用默认 SSE data，末尾追加具名 token_usage 事件（JSON），与正文严格区分
+        return Flux.concat(
+                answerFlux.map(chunk -> ServerSentEvent.<String>builder().data(chunk).build()),
+                Flux.defer(() -> {
+                    ChatTokenUsageVO usage = savedUsageRef.get();
+                    if (usage == null) {
+                        return Flux.empty();
+                    }
+                    return Flux.just(ServerSentEvent.<String>builder()
+                            .event("token_usage")
+                            .data(JSONUtil.toJsonStr(usage))
+                            .build());
+                })
+        );
     }
 
 

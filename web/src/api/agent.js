@@ -10,14 +10,17 @@ import { clearAllAuth, getToken } from '../utils/auth'
  * 一次 fetch read 可能只收到半条事件，也可能一次收到多条事件，
  * 因此按空行切分缓冲，并把同一事件内的多个 data 行用换行合并。
  */
-export function createSseDecoder(onData) {
+export function createSseDecoder(onData, onUsage) {
   let buffer = ''
 
-  function extractPayload(raw) {
+  function extractEvent(raw) {
+    let eventName = ''
     const dataLines = []
     for (const line of raw.split('\n')) {
       if (!line || line.startsWith(':')) continue // 空行、心跳注释
-      if (line.startsWith('data:')) {
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim()
+      } else if (line.startsWith('data:')) {
         let value = line.slice(5)
         if (value.startsWith(' ')) value = value.slice(1)
         dataLines.push(value)
@@ -25,7 +28,21 @@ export function createSseDecoder(onData) {
     }
     if (!dataLines.length) return null
     const payload = dataLines.join('\n')
-    return payload === '[DONE]' ? null : payload
+    return payload === '[DONE]' ? null : { event: eventName, payload }
+  }
+
+  function dispatch(raw) {
+    const parsed = extractEvent(raw)
+    if (!parsed) return
+    if (parsed.event === 'token_usage') {
+      try {
+        onUsage?.(JSON.parse(parsed.payload))
+      } catch {
+        // 用量事件解析失败时忽略，不影响正文展示
+      }
+    } else {
+      onData?.(parsed.payload)
+    }
   }
 
   return {
@@ -36,16 +53,12 @@ export function createSseDecoder(onData) {
       while (index !== -1) {
         const raw = buffer.slice(0, index)
         buffer = buffer.slice(index + 2)
-        const payload = extractPayload(raw)
-        if (payload !== null) onData(payload)
+        dispatch(raw)
         index = buffer.indexOf('\n\n')
       }
     },
     flush() {
-      if (buffer.trim()) {
-        const payload = extractPayload(buffer)
-        if (payload !== null) onData(payload)
-      }
+      if (buffer.trim()) dispatch(buffer)
       buffer = ''
     },
   }
@@ -55,7 +68,7 @@ export function createSseDecoder(onData) {
  * 通用 SSE 流式 POST：后端返回 Flux<ServerSentEvent<String>>。
  * 鉴权失败或参数错误发生在建立流之前，返回的是 JSON Result 而非 SSE。
  */
-async function postAgentStream(path, payload, { onChunk, signal } = {}) {
+async function postAgentStream(path, payload, { onChunk, onUsage, signal } = {}) {
   const url = new URL(`${baseURL}${path}`, window.location.origin)
   const headers = {
     // 同时允许 JSON：业务异常经全局处理器返回 Result，若只声明 SSE 会触发 406/500
@@ -107,7 +120,7 @@ async function postAgentStream(path, payload, { onChunk, signal } = {}) {
 
   const reader = response.body.getReader()
   const textDecoder = new TextDecoder('utf-8')
-  const decoder = createSseDecoder((chunk) => onChunk?.(chunk))
+  const decoder = createSseDecoder((chunk) => onChunk?.(chunk), (usage) => onUsage?.(usage))
 
   try {
     for (;;) {
@@ -159,10 +172,18 @@ export function clearAgentMemory(sessionId) {
   return request('/agent/memory', { method: 'DELETE', params: { sessionId } })
 }
 
+export function fetchAgentUsageStats() {
+  return request('/agent/usage/stats')
+}
+
+export function fetchAgentUsageList(sessionId) {
+  return request('/agent/usage/list', { params: { sessionId } })
+}
+
 /**
  * 智能助手聊天接口（SSE 流式输出，支持指定模型）：POST /agent/chat。
  * model 必填（与后端 ModelEnum 一致）；temperature 为 null 时后端使用默认温度。
- * 逐块回调文本内容，流读取完成后 resolve；取消或异常时 reject。
+ * onChunk 逐块回调文本，onUsage 回调末尾 token 用量事件；流读取完成后 resolve，取消或异常时 reject。
  *
  * @param {{sessionId?: string, message: string, model: string, temperature?: number|null}} payload
  * @param {{onChunk?: (text: string) => void, signal?: AbortSignal}} options

@@ -8,14 +8,21 @@ import com.cloudplatform.backend.tools.ImageGenerateTool;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
+import dev.langchain4j.model.chat.listener.ChatModelResponseContext;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiImageModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
+import dev.langchain4j.model.output.TokenUsage;
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.service.AiServices;
 import dev.langchain4j.store.embedding.pgvector.PgVectorEmbeddingStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+
+import java.util.function.Consumer;
 
 @Slf4j
 @Component
@@ -68,22 +75,43 @@ public class CustomModelFactory {
     }*/
 
     public ModelChatService createModelChatService(String modelName, Double temperature) {
+        return createModelChatService(modelName, temperature, null);
+    }
+
+    /**
+     * @param onTokenUsage 本次请求独立的 token 用量回调（仅流式/同步响应完成时触发一次）
+     */
+    public ModelChatService createModelChatService(String modelName, Double temperature,
+                                                   Consumer<TokenUsage> onTokenUsage) {
         ModelEnum modelEnum = ModelEnum.getEnumByCode(modelName);
         Double effectiveTemperature = modelEnum != null && modelEnum.isTemperatureSupported()
                 ? temperature : null;
+        ChatModelListener listener = onTokenUsage == null ? null : new ChatModelListener() {
+            @Override
+            public void onResponse(ChatModelResponseContext context) {
+                TokenUsage usage = context.chatResponse() == null ? null : context.chatResponse().tokenUsage();
+                if (usage != null) {
+                    onTokenUsage.accept(usage);
+                }
+            }
+        };
         return AiServices.builder(ModelChatService.class)
-                .chatModel(createModel(modelName, effectiveTemperature))
-                .streamingChatModel(createStreamingModel(modelName, effectiveTemperature))
+                .chatModel(createModel(modelName, effectiveTemperature, listener))
+                .streamingChatModel(createStreamingModel(modelName, effectiveTemperature, listener))
                 .chatMemoryProvider(sessionId -> MessageWindowChatMemory.builder()
                         .id(sessionId)
                         .maxMessages(10)
                         .chatMemoryStore(mysqlChatMemoryStore)
                         .build())
+                // 关键：RAG 检索内容只注入发送给 LLM 的临时消息，ChatMemory 仅持久化用户原始输入
+                .storeRetrievedContentInChatMemory(false)
+                .contentRetriever(createContentRetriever())
                 .tools(imageGenerateTool)
                 .build();
     }
 
-    private ChatModel createModel(String modelName, Double temperature) {
+
+    private ChatModel createModel(String modelName, Double temperature, ChatModelListener listener) {
         OpenAiChatModel.OpenAiChatModelBuilder builder = OpenAiChatModel.builder()
                 .baseUrl(customModelConfig.getApiUrl())
                 .apiKey(customModelConfig.getApiKey())
@@ -97,10 +125,13 @@ public class CustomModelFactory {
         if (temperature != null) {
             builder.temperature(temperature);
         }
+        if (listener != null) {
+            builder.listeners(listener);
+        }
         return builder.build();
     }
 
-    private StreamingChatModel createStreamingModel(String modelName, Double temperature) {
+    private StreamingChatModel createStreamingModel(String modelName, Double temperature, ChatModelListener listener) {
         OpenAiStreamingChatModel.OpenAiStreamingChatModelBuilder builder = OpenAiStreamingChatModel.builder()
                 .baseUrl(customModelConfig.getApiUrl())
                 .apiKey(customModelConfig.getApiKey())
@@ -110,12 +141,28 @@ public class CustomModelFactory {
         if (temperature != null) {
             builder.temperature(temperature);
         }
+        if (listener != null) {
+            builder.listeners(listener);
+        }
         return builder.build();
+    }
+
+    /**
+     * 创建内容检索器
+     *
+     * @return
+     */
+    private ContentRetriever createContentRetriever() {
+        return EmbeddingStoreContentRetriever.builder()
+                .embeddingStore(pgSqlVectorEmbeddingStore)
+                .minScore(0.8)
+                .maxResults(5)
+                .build();
     }
 
 
     public OpenAiImageModel imageModel(String modelName) {
-        OpenAiImageModel imageModel = OpenAiImageModel.builder()
+        return OpenAiImageModel.builder()
                 .apiKey(customModelConfig.getApiKey())
                 .baseUrl(customModelConfig.getImageSDKUrl())
                 .modelName(modelName)
@@ -123,6 +170,5 @@ public class CustomModelFactory {
                 .logRequests(customModelConfig.isRequestLog())
                 .logResponses(customModelConfig.isResponseLog())
                 .build();
-        return imageModel;
     }
 }

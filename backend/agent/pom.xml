@@ -45,11 +45,12 @@
             <artifactId>postgresql</artifactId>
         </dependency>
         <!-- LangChain4j 集成：EasyRAG（基于 EasyRAG 的 AI 服务） -->
-        <!--		<dependency>-->
-        <!--			<groupId>dev.langchain4j</groupId>-->
-        <!--			<artifactId>langchain4j-easy-rag</artifactId>-->
-        <!--		</dependency>-->
-        <!-- Spring Boot 3 集成 starter（提供 @AiService 自动装配，boot3 用 -spring-boot-starter） -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-easy-rag</artifactId>
+        </dependency>
+
+        <!--         Spring Boot 3 集成 starter（提供 @AiService 自动装配，boot3 用 -spring-boot-starter） -->
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-spring-boot-starter</artifactId>

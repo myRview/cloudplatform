@@ -4,6 +4,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowDown,
   ArrowUp,
+  DataAnalysis,
   Delete,
   DocumentCopy,
   Download,
@@ -24,6 +25,8 @@ import {
   deleteAgentSession,
   fetchAgentHistory,
   fetchAgentSessions,
+  fetchAgentUsageList,
+  fetchAgentUsageStats,
   renameAgentSession,
   streamAgentChat,
 } from '../api/agent'
@@ -65,6 +68,8 @@ watch(selectedModel, () => {
 const sending = ref(false)
 const sessionLoading = ref(false)
 const historyLoading = ref(false)
+const usageStats = ref(null)
+const statsLoading = ref(false)
 const sidebarCollapsed = ref(false)
 const searchOpen = ref(false)
 const searchKeyword = ref('')
@@ -251,17 +256,24 @@ async function loadHistory() {
   }
   historyLoading.value = true
   try {
-    const list = await fetchAgentHistory(activeSessionId.value)
+    const [list, usageList] = await Promise.all([
+      fetchAgentHistory(activeSessionId.value),
+      fetchAgentUsageList(activeSessionId.value).catch(() => []),
+    ])
+    let usageIndex = 0
     messages.value = (list || [])
       .filter((item) => item.role === 'user' || item.role === 'assistant')
-      .map((item) => ({
-        role: item.role,
-        content: item.content || '',
-        streaming: false,
-        meta: item.role === 'assistant'
-          ? { status: 'done', startedAt: 0, firstChunkAt: 0, endedAt: 0, expanded: false }
-          : null,
-      }))
+      .map((item) => {
+        const usage = item.role === 'assistant' ? usageList?.[usageIndex++] || null : null
+        return {
+          role: item.role,
+          content: item.content || '',
+          streaming: false,
+          meta: item.role === 'assistant'
+            ? { status: 'done', startedAt: 0, firstChunkAt: 0, endedAt: 0, expanded: false, usage }
+            : null,
+        }
+      })
     scrollToBottom()
   } catch (e) {
     error.value = e?.message || '加载历史消息失败'
@@ -433,6 +445,7 @@ async function sendMessage() {
       firstChunkAt: 0,
       endedAt: 0,
       expanded: false,
+      usage: null,
     },
   })
   // 必须从 ref 数组取回响应式代理；直接持有 push 前的原始对象修改不会触发 Vue 重渲染
@@ -456,6 +469,9 @@ async function sendMessage() {
       },
       {
         signal: abortController.signal,
+        onUsage(usage) {
+          assistant.meta.usage = usage
+        },
         onChunk(chunk) {
           pendingText += chunk
           scheduleTyping(assistant)
@@ -502,6 +518,17 @@ async function sendMessage() {
 
 function stopStream() {
   controller.value?.abort()
+}
+
+async function loadUsageStats() {
+  statsLoading.value = true
+  try {
+    usageStats.value = await fetchAgentUsageStats()
+  } catch (e) {
+    ElMessage.error(e?.message || '加载用量统计失败')
+  } finally {
+    statsLoading.value = false
+  }
 }
 
 onMounted(() => {
@@ -590,6 +617,27 @@ onBeforeUnmount(() => {
           <span class="topbar-title">{{ activeSessionId ? currentTitle || '新对话' : '新对话' }}</span>
         </div>
         <div class="topbar-right">
+          <el-popover placement="bottom-end" :width="300" trigger="click" @show="loadUsageStats">
+            <template #reference>
+              <el-button link :icon="DataAnalysis" title="Token 用量统计" />
+            </template>
+            <div v-loading="statsLoading" class="usage-panel">
+              <div class="usage-title">我的 Token 用量</div>
+              <template v-if="usageStats">
+                <div class="usage-row"><span>问答次数</span><strong>{{ usageStats.totalRequests }}</strong></div>
+                <div class="usage-row"><span>累计输入</span><strong>{{ usageStats.totalInputTokens || '—' }}</strong></div>
+                <div class="usage-row"><span>累计输出</span><strong>{{ usageStats.totalOutputTokens || '—' }}</strong></div>
+                <div class="usage-row"><span>累计总量</span><strong>{{ usageStats.totalTokens || '—' }}</strong></div>
+                <div v-if="usageStats.byModel?.length" class="usage-models">
+                  <div v-for="item in usageStats.byModel" :key="item.modelName" class="usage-model-row">
+                    <span>{{ item.modelName }}</span>
+                    <strong>{{ item.totalTokens || '—' }}</strong>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="usage-empty">暂无统计</div>
+            </div>
+          </el-popover>
           <el-button link :icon="HomeFilled" title="返回工作台" @click="emit('navigate', 'dashboard')" />
           <el-button link :icon="Share" title="导出对话" @click="exportConversation" />
         </div>
@@ -641,6 +689,11 @@ onBeforeUnmount(() => {
                   </div>
                   <div v-if="message.meta.endedAt">
                     总耗时：{{ Math.max(1, Math.round((message.meta.endedAt - message.meta.startedAt) / 1000)) }} 秒
+                  </div>
+                  <div v-if="message.meta.usage">
+                    Token：输入 {{ message.meta.usage.inputTokens ?? '—' }} · 输出
+                    {{ message.meta.usage.outputTokens ?? '—' }} · 合计
+                    {{ message.meta.usage.totalTokens ?? '—' }}
                   </div>
                 </div>
               </div>
@@ -1007,6 +1060,46 @@ onBeforeUnmount(() => {
 .topbar-right :deep(.el-button):hover {
   color: #4d6bfe;
   background: #f2f4ff;
+}
+
+.usage-panel {
+  font-size: 13px;
+  color: #4b5262;
+}
+
+.usage-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #2b303b;
+  margin-bottom: 10px;
+}
+
+.usage-row,
+.usage-model-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.usage-row strong,
+.usage-model-row strong {
+  color: #2d48c8;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-models {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #eef0f4;
+  color: #7c879c;
+  font-size: 12px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.usage-empty {
+  color: #a8adb9;
+  font-size: 12px;
 }
 
 .chat-scroll {
