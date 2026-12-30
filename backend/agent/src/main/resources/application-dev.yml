@@ -61,6 +61,10 @@ knife4j:
   enable: true
   setting:
     language: zh_cn
+# 用户鉴权信息 Redis 缓存（agent 只读 Redis，不回源业务库）
+rbac:
+  cache:
+    user-auth-ttl-seconds: 7200
 #mybatis-plus:
 #  configuration:
 #    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl

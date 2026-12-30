@@ -17,6 +17,7 @@ import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.mapper.PermissionMapper;
 import com.cloudplatform.backend.mapper.RolePermissionMapper;
 import com.cloudplatform.backend.service.PermissionService;
+import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserPermissionService;
 import com.cloudplatform.backend.vo.PermissionVO;
 import cn.hutool.core.util.StrUtil;
@@ -42,6 +43,9 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
     @Autowired
     private RolePermissionCache rolePermissionCache;
 
+    @Autowired
+    private UserAuthCacheService userAuthCacheService;
+
     @Override
     public PermissionVO create(PermissionCreateRequest request) {
         // 权限标识唯一性校验（表建唯一索引，这里做业务层兜底并给出友好提示）
@@ -61,6 +65,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
         entity.setStatus(request.getStatus() == null ? UserStatus.enabled.getCode() : request.getStatus());
         save(entity);
         RolePermissionCache.runAfterCommit(rolePermissionCache::evictEnabledCodes);
+        userAuthCacheService.evictAll();
         return toVO(entity);
     }
 
@@ -94,6 +99,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
             rolePermissionCache.evictAllRolePermissions();
             rolePermissionCache.evictEnabledCodes();
         });
+        userAuthCacheService.evictAll();
         return toVO(getById(id));
     }
 
@@ -111,6 +117,7 @@ public class PermissionServiceImpl extends ServiceImpl<PermissionMapper, Permiss
             rolePermissionCache.evictAllRolePermissions();
             rolePermissionCache.evictEnabledCodes();
         });
+        userAuthCacheService.evictAll();
     }
 
     @Override

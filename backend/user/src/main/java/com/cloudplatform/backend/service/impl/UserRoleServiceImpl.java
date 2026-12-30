@@ -10,6 +10,7 @@ import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.mapper.RoleMapper;
 import com.cloudplatform.backend.mapper.UserMapper;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
+import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,9 @@ public class UserRoleServiceImpl extends ServiceImpl<UserRoleMapper, UserRoleEnt
 
     @Autowired
     private RoleMapper roleMapper;
+
+    @Autowired
+    private UserAuthCacheService userAuthCacheService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -54,12 +58,14 @@ public class UserRoleServiceImpl extends ServiceImpl<UserRoleMapper, UserRoleEnt
             relation.setRoleId(rid);
             save(relation);
         });
+        userAuthCacheService.refresh(userId);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void clear(Integer userId) {
         remove(new LambdaQueryWrapper<UserRoleEntity>().eq(UserRoleEntity::getUserId, userId));
+        userAuthCacheService.refresh(userId);
     }
 
     @Override

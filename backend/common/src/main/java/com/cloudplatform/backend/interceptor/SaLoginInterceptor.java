@@ -2,24 +2,30 @@ package com.cloudplatform.backend.interceptor;
 
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
-import com.cloudplatform.backend.config.SaTokenConst;
+import com.cloudplatform.backend.cache.UserAuthInfo;
+import com.cloudplatform.backend.config.RedisStpInterface;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.vo.LoginUserVO;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.stereotype.Component;
 
-import java.util.List;
+import java.util.Optional;
 
 /**
  * 基于 Sa-Token 的统一登录与注解鉴权拦截器。
  *
  * <p>继承 SaInterceptor 以启用 @SaCheckLogin / @SaCheckRole / @SaCheckPermission 注解鉴权，
- * 同时把当前登录用户写入 {@link LoginUserContext}，业务代码无需直接操作 Sa-Token API。
+ * 同时把 Redis 中的用户鉴权信息写入 {@link LoginUserContext}，业务代码无需直接操作 Sa-Token API。
  */
+@Component
 public class SaLoginInterceptor extends SaInterceptor {
 
-    public SaLoginInterceptor() {
+    private final RedisStpInterface redisStpInterface;
+
+    public SaLoginInterceptor(RedisStpInterface redisStpInterface) {
         super(handler -> StpUtil.checkLogin());
+        this.redisStpInterface = redisStpInterface;
     }
 
     @Override
@@ -30,16 +36,17 @@ public class SaLoginInterceptor extends SaInterceptor {
         }
         boolean pass = super.preHandle(request, response, handler);
         if (pass && StpUtil.isLogin()) {
+            Integer userId = StpUtil.getLoginIdAsInt();
             LoginUserVO user = new LoginUserVO();
-            user.setId(StpUtil.getLoginIdAsInt());
+            user.setId(userId);
             user.setToken(StpUtil.getTokenValue());
-            Object username = StpUtil.getSession().get(SaTokenConst.SESSION_USERNAME);
-            user.setUsername(username == null ? null : username.toString());
-            Object roles = StpUtil.getSession().get(SaTokenConst.SESSION_ROLES);
-            if (roles instanceof List<?> list) {
-                user.setRoles(list.stream().map(String::valueOf).toList());
+            Optional<UserAuthInfo> auth = redisStpInterface.resolve(userId);
+            if (auth.isPresent()) {
+                UserAuthInfo info = auth.get();
+                user.setUsername(info.getUsername());
+                user.setRoles(info.getRoles());
+                user.setPermissions(info.getPermissions());
             }
-            user.setPermissions(StpUtil.getPermissionList());
             LoginUserContext.setCurrentUser(user);
         }
         return pass;

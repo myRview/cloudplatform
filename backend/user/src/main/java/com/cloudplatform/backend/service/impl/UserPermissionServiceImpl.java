@@ -18,6 +18,7 @@ import com.cloudplatform.backend.mapper.UserMapper;
 import com.cloudplatform.backend.mapper.UserPermissionMapper;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
 import com.cloudplatform.backend.service.RoleService;
+import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserPermissionService;
 import com.cloudplatform.backend.vo.LoginUserVO;
 import com.cloudplatform.backend.vo.PermissionVO;
@@ -55,6 +56,9 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
     @Autowired
     private RoleService roleService;
 
+    @Autowired
+    private UserAuthCacheService userAuthCacheService;
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void assign(Integer userId, List<Integer> permissionIds) {
@@ -79,6 +83,7 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
             relation.setPermissionId(pid);
             save(relation);
         });
+        userAuthCacheService.refresh(userId);
     }
 
     @Override
@@ -87,6 +92,7 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
         remove(new LambdaQueryWrapper<UserPermissionEntity>()
                 .eq(UserPermissionEntity::getUserId, userId)
                 .eq(UserPermissionEntity::getPermissionId, permissionId));
+        userAuthCacheService.refresh(userId);
     }
 
     @Override
@@ -94,6 +100,7 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
     public void clear(Integer userId) {
         remove(new LambdaQueryWrapper<UserPermissionEntity>()
                 .eq(UserPermissionEntity::getUserId, userId));
+        userAuthCacheService.refresh(userId);
     }
 
     @Override
@@ -145,8 +152,13 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
 
     @Override
     public boolean hasPermission(String code) {
+        // 当前上下文由拦截器从 Redis 鉴权缓存构建，避免业务层再次查库
         LoginUserVO currentUser = LoginUserContext.getCurrentUser();
-        return currentUser != null && hasPermission(currentUser.getId(), code);
+        if (currentUser == null || code == null || code.isBlank()) {
+            return false;
+        }
+        List<String> permissions = currentUser.getPermissions();
+        return permissions != null && (permissions.contains("*") || permissions.contains(code));
     }
 
     /** 判断用户是否拥有管理员角色 */

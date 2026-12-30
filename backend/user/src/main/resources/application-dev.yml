@@ -101,10 +101,12 @@ sa-token:
   is-read-cookie: false
   is-write-header: false
 
-# 角色权限 Redis 缓存（秒，默认 1800 秒即 30 分钟，并附加随机抖动防雪崩）
+# RBAC Redis 缓存（均附加随机抖动防雪崩）
 rbac:
   cache:
     role-permission-ttl-seconds: 1800
+    # 用户角色与权限鉴权信息缓存（秒），登录及授权变更时主动刷新
+    user-auth-ttl-seconds: 7200
 
 # 接口文档（Knife4j / springdoc）
 springdoc:

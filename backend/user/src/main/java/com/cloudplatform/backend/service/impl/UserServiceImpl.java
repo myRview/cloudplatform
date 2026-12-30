@@ -27,6 +27,7 @@ import com.cloudplatform.backend.mapper.UserRoleMapper;
 import com.cloudplatform.backend.utils.MaskUtil;
 import com.cloudplatform.backend.utils.RequestInfoUtil;
 import com.cloudplatform.backend.service.RoleService;
+import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserPermissionService;
 import com.cloudplatform.backend.service.UserRoleService;
 import com.cloudplatform.backend.service.UserService;
@@ -77,6 +78,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
     @Autowired
     private LoginLogMapper loginLogMapper;
+
+    @Autowired
+    private UserAuthCacheService userAuthCacheService;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -154,6 +158,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         updateById(user);
 
         user = getById(id);
+        // 账号状态等变更同步到 Redis 鉴权缓存
+        userAuthCacheService.refresh(id);
         return UserVO.of(user.getId(), user.getUsername(), user.getStatus(), user.getAvatarUrl(), user.getEmail(), user.getPhone(), user.getCreateTime());
     }
 
@@ -358,11 +364,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
             user.setLastLoginTime(loginUpdate.getLastLoginTime());
             user.setLastLoginIp(clientIp);
 
-            // Sa-Token 签发登录态，并写入会话信息供各服务共享
+            // Sa-Token 签发登录态，并把用户角色与权限刷新到 Redis 供各服务鉴权共享
             StpUtil.login(user.getId());
-            List<String> roles = roleService.listRolesByUserId(user.getId()).stream()
-                    .map(RoleVO::getCode)
-                    .collect(Collectors.toList());
+            userAuthCacheService.refresh(user.getId());
+            List<String> roles = StpUtil.getRoleList();
+            // SaSession 仅保留兼容信息，鉴权以 Redis 的 rbac:user:auth:{userId} 为准
             StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
             StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
             writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 1, null);

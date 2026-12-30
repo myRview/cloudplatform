@@ -1,5 +1,6 @@
 package com.cloudplatform.backend.service;
 
+import com.cloudplatform.backend.vo.ChatDailyUsageVO;
 import com.cloudplatform.backend.vo.ChatTokenUsageVO;
 import com.cloudplatform.backend.vo.ChatUsageStatsVO;
 import dev.langchain4j.model.output.TokenUsage;
@@ -30,4 +31,12 @@ public interface ChatTokenUsageService {
     ChatUsageStatsVO stats();
 
     List<ChatTokenUsageVO> selectListByModel(String model);
+
+    /**
+     * 统计指定月份每天的总 token 消耗（全平台，可选按模型筛选）。
+     *
+     * @param month 月份，格式 yyyy-MM（可兼容 yyyy-MM-dd）；为空时默认当前月
+     * @param model 可选模型名称，与 ModelEnum 一致
+     */
+    ChatDailyUsageVO dailyUsage(String month, String model);
 }

@@ -30,6 +30,7 @@ import {
   renameAgentSession,
   streamAgentChat,
 } from '../api/agent'
+import { MODEL_OPTIONS, getModelLabel } from '../constants/models'
 
 const props = defineProps({
   username: { type: String, default: '' },
@@ -37,14 +38,6 @@ const props = defineProps({
 })
 const emit = defineEmits(['navigate', 'logout'])
 
-/** 与后端 ModelEnum 的 modeCode 保持一致；/agent/chat 要求 model 必填 */
-const MODEL_OPTIONS = [
-  { value: 'deepseek-v4.1-flash-1017', label: 'deepseek-v4.1-flash-1017', supportsTemperature: true },
-  { value: 'qwen4-max', label: 'Qwen4 Max', supportsTemperature: true },
-  { value: 'glm-5.4', label: 'GLM 5.4', supportsTemperature: true },
-  { value: 'kimi-k3.1-pro', label: 'Kimi K3.1 Pro', supportsTemperature: false },
-
-]
 const temperatureSupported = computed(
   () => MODEL_OPTIONS.find((item) => item.value === selectedModel.value)?.supportsTemperature !== false,
 )
@@ -115,7 +108,7 @@ const decoratedMessages = computed(() =>
 )
 
 function modelLabel(code) {
-  return MODEL_OPTIONS.find((item) => item.value === code)?.label || code || ''
+  return getModelLabel(code)
 }
 
 function createSessionId() {

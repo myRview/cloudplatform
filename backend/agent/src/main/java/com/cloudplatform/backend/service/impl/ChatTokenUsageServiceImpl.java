@@ -1,6 +1,7 @@
 package com.cloudplatform.backend.service.impl;
 
 import cn.hutool.core.collection.CollectionUtil;
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
@@ -9,6 +10,7 @@ import com.cloudplatform.backend.enums.ModelEnum;
 import com.cloudplatform.backend.exception.BusinessException;
 import com.cloudplatform.backend.mapper.ChatTokenUsageMapper;
 import com.cloudplatform.backend.service.ChatTokenUsageService;
+import com.cloudplatform.backend.vo.ChatDailyUsageVO;
 import com.cloudplatform.backend.vo.ChatTokenUsageVO;
 import com.cloudplatform.backend.vo.ChatUsageStatsVO;
 import dev.langchain4j.model.output.TokenUsage;
@@ -16,7 +18,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -108,19 +116,96 @@ public class ChatTokenUsageServiceImpl implements ChatTokenUsageService {
 
     @Override
     public List<ChatTokenUsageVO> selectListByModel(String model) {
-        ModelEnum modelEnum = ModelEnum.getEnumByCode(model);
-        if (modelEnum == null) {
-            return Collections.emptyList();
+        LambdaQueryWrapper<ChatTokenUsageEntity> queryWrapper = new LambdaQueryWrapper<>();
+        if (StrUtil.isNotBlank(model)) {
+            ModelEnum modelEnum = ModelEnum.getEnumByCode(model);
+            if (modelEnum == null) {
+                return Collections.emptyList();
+            }
+            queryWrapper.eq(ChatTokenUsageEntity::getModelName, modelEnum.getModeCode());
         }
-        List<ChatTokenUsageEntity> entities = chatTokenUsageMapper.selectList(
-                new LambdaQueryWrapper<ChatTokenUsageEntity>()
-                        .eq(ChatTokenUsageEntity::getModelName, modelEnum.getModeCode())
-                        .select(ChatTokenUsageEntity::getInputTokens, ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens)
-        );
+        queryWrapper.select(ChatTokenUsageEntity::getModelName, ChatTokenUsageEntity::getInputTokens,
+                ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens);
+        List<ChatTokenUsageEntity> entities = chatTokenUsageMapper.selectList(queryWrapper);
         if (CollectionUtil.isNotEmpty(entities)) {
-            return entities.stream().map(entity -> ChatTokenUsageVO.of(modelEnum.getModelName(), entity.getInputTokens(), entity.getOutputTokens(), entity.getTotalTokens(), null)).collect(Collectors.toList());
+            return entities.stream()
+                    .map(entity -> ChatTokenUsageVO.of(entity.getModelName(), entity.getInputTokens(),
+                            entity.getOutputTokens(), entity.getTotalTokens(), null))
+                    .collect(Collectors.toList());
         }
         return Collections.emptyList();
+    }
+
+    @Override
+    public ChatDailyUsageVO dailyUsage(String month, String model) {
+        YearMonth yearMonth = parseMonth(month);
+        ChatDailyUsageVO result = new ChatDailyUsageVO();
+        result.setMonth(yearMonth.format(DateTimeFormatter.ofPattern("yyyy-MM")));
+
+        // 预生成当月每一天，保证无消耗的日期也返回 0，便于前端直接绘制连续趋势图
+        List<ChatDailyUsageVO.DayUsage> days = new ArrayList<>(yearMonth.lengthOfMonth());
+        Map<LocalDate, ChatDailyUsageVO.DayUsage> dayMap = new HashMap<>();
+        for (int day = 1; day <= yearMonth.lengthOfMonth(); day++) {
+            LocalDate date = yearMonth.atDay(day);
+            ChatDailyUsageVO.DayUsage item = ChatDailyUsageVO.DayUsage.of(
+                    date.format(DateTimeFormatter.ISO_LOCAL_DATE), day);
+            days.add(item);
+            dayMap.put(date, item);
+        }
+        result.setDays(days);
+
+        if (StrUtil.isNotBlank(model) && ModelEnum.getEnumByCode(model) == null) {
+            return result;
+        }
+
+        LocalDateTime start = yearMonth.atDay(1).atStartOfDay();
+        LocalDateTime end = yearMonth.plusMonths(1).atDay(1).atStartOfDay();
+        LambdaQueryWrapper<ChatTokenUsageEntity> wrapper = new LambdaQueryWrapper<ChatTokenUsageEntity>()
+                .ge(ChatTokenUsageEntity::getCreateTime, start)
+                .lt(ChatTokenUsageEntity::getCreateTime, end)
+                .select(ChatTokenUsageEntity::getCreateTime, ChatTokenUsageEntity::getInputTokens,
+                        ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens);
+        if (StrUtil.isNotBlank(model)) {
+            wrapper.eq(ChatTokenUsageEntity::getModelName, ModelEnum.getEnumByCode(model).getModeCode());
+        }
+        List<ChatTokenUsageEntity> entities = chatTokenUsageMapper.selectList(wrapper);
+        for (ChatTokenUsageEntity entity : entities) {
+            if (entity.getCreateTime() == null) {
+                continue;
+            }
+            ChatDailyUsageVO.DayUsage item = dayMap.get(entity.getCreateTime().toLocalDate());
+            if (item == null) {
+                continue;
+            }
+            item.setRequests(item.getRequests() + 1);
+            item.setInputTokens(item.getInputTokens() + (entity.getInputTokens() == null ? 0 : entity.getInputTokens()));
+            item.setOutputTokens(item.getOutputTokens() + (entity.getOutputTokens() == null ? 0 : entity.getOutputTokens()));
+            item.setTotalTokens(item.getTotalTokens() + (entity.getTotalTokens() == null ? 0 : entity.getTotalTokens()));
+        }
+        for (ChatDailyUsageVO.DayUsage item : days) {
+            result.setRequests(result.getRequests() + item.getRequests());
+            result.setInputTokens(result.getInputTokens() + item.getInputTokens());
+            result.setOutputTokens(result.getOutputTokens() + item.getOutputTokens());
+            result.setTotalTokens(result.getTotalTokens() + item.getTotalTokens());
+        }
+        return result;
+    }
+
+    private YearMonth parseMonth(String month) {
+        if (StrUtil.isBlank(month)) {
+            return YearMonth.now();
+        }
+        String text = month.trim();
+        // 支持 yyyy-MM，也兼容前端直接传 yyyy-MM-dd / ISO 时间字符串
+        String ym = text.length() >= 10 ? text.substring(0, 7) : text;
+        if (!Pattern.matches("\\d{4}-(0[1-9]|1[0-2])", ym)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "月份格式不正确，应为 yyyy-MM");
+        }
+        try {
+            return YearMonth.parse(ym);
+        } catch (DateTimeParseException e) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "月份格式不正确，应为 yyyy-MM");
+        }
     }
 
     private Integer currentUserId() {

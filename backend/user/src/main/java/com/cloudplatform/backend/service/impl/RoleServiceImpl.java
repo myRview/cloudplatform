@@ -22,6 +22,7 @@ import com.cloudplatform.backend.mapper.RoleMapper;
 import com.cloudplatform.backend.mapper.RolePermissionMapper;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
 import com.cloudplatform.backend.service.RoleService;
+import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.vo.LoginUserVO;
 import com.cloudplatform.backend.vo.PermissionVO;
 import com.cloudplatform.backend.vo.RoleVO;
@@ -51,6 +52,9 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
 
     @Autowired
     private RolePermissionCache rolePermissionCache;
+
+    @Autowired
+    private UserAuthCacheService userAuthCacheService;
 
     @Override
     public RoleVO create(RoleCreateRequest request) {
@@ -83,6 +87,10 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
         entity.setDescription(request.getDescription());
         entity.setStatus(request.getStatus());
         updateById(entity);
+        if (request.getStatus() != null) {
+            // 角色启用/禁用会改变所属用户的角色列表，同步刷新 Redis 鉴权缓存
+            userAuthCacheService.refreshByRoleId(id);
+        }
         return toVO(getById(id));
     }
 
@@ -96,12 +104,18 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
         if (RoleCode.isAdmin(role.getCode()) || RoleCode.USER.getCode().equals(role.getCode())) {
             throw new BusinessException(ResultCode.PARAM_ERROR, "系统内置角色不可删除");
         }
+        // 删除关联关系前先记录受影响用户，避免事务提交后查不到旧绑定
+        List<Integer> affectedUserIds = userRoleMapper.selectList(new LambdaQueryWrapper<UserRoleEntity>()
+                        .select(UserRoleEntity::getUserId)
+                        .eq(UserRoleEntity::getRoleId, id))
+                .stream().map(UserRoleEntity::getUserId).collect(Collectors.toList());
         userRoleMapper.delete(new LambdaQueryWrapper<UserRoleEntity>()
                 .eq(UserRoleEntity::getRoleId, id));
         rolePermissionMapper.delete(new LambdaQueryWrapper<RolePermissionEntity>()
                 .eq(RolePermissionEntity::getRoleId, id));
         removeById(id);
         RolePermissionCache.runAfterCommit(() -> rolePermissionCache.evictRolePermissions(id));
+        userAuthCacheService.refreshUsers(affectedUserIds);
     }
 
     @Override
@@ -194,8 +208,10 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
 
     @Override
     public boolean hasRole(String roleCode) {
+        // 当前上下文由拦截器从 Redis 鉴权缓存构建，避免业务层再次查库
         LoginUserVO currentUser = LoginUserContext.getCurrentUser();
-        return currentUser != null && hasRole(currentUser.getId(), roleCode);
+        return currentUser != null && currentUser.getRoles() != null
+                && currentUser.getRoles().contains(roleCode);
     }
 
     @Override
@@ -253,9 +269,10 @@ public class RoleServiceImpl extends ServiceImpl<RoleMapper, RoleEntity> impleme
                 rolePermissionMapper.insert(rp);
             });
         }
-        // 事务提交后同步刷新该角色缓存，避免后续读取命中旧值
+        // 事务提交后同步刷新角色权限缓存及该角色下所有用户的 Redis 鉴权缓存
         RolePermissionCache.runAfterCommit(() ->
                 rolePermissionCache.putRolePermissions(roleId, listPermissionsByRoleIdFromDb(roleId)));
+        userAuthCacheService.refreshByRoleId(roleId);
     }
 
     private RoleVO toVO(RoleEntity entity) {
