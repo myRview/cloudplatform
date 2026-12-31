@@ -17,6 +17,8 @@ import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.service.AiServices;
+import dev.langchain4j.service.tool.ToolArgumentsErrorHandler;
+import dev.langchain4j.service.tool.ToolExecutionErrorHandler;
 import dev.langchain4j.store.embedding.pgvector.PgVectorEmbeddingStore;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -107,6 +109,10 @@ public class CustomModelFactory {
                 .storeRetrievedContentInChatMemory(false)
                 .contentRetriever(createContentRetriever())
                 .tools(imageGenerateTool)
+                // 参数错误：让 LLM 看到错误信息并自行修正
+                .toolArgumentsErrorHandler(ToolArgumentsErrorHandler.sendExceptionMessageToLlm())
+                // 执行错误：只有实现了 ToolErrorVisibleToLlm 的异常才会传给 LLM，其余直接失败
+                .toolExecutionErrorHandler(ToolExecutionErrorHandler.failInvocationUnlessVisibleToLlm())
                 .build();
     }
 

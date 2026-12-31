@@ -3,6 +3,10 @@ server:
 spring:
   application:
     name: gateway-service
+  http:
+    codecs:
+      # 兜底限制内存缓冲上限，防止 chunked 请求无 Content-Length 时耗尽内存
+      max-in-memory-size: 10MB
   cloud:
     nacos:
       discovery:
@@ -13,29 +17,138 @@ spring:
       server:
         webflux:
           routes:
+            # SSE 流式问答：独立长超时、禁止压缩与重试，保证 token_usage 事件实时到达
+            - id: agent-chat-service
+              uri: lb://agent-service
+              predicates:
+                - Path=/api/agent/chat
+              metadata:
+                response-timeout: 300000
+              filters:
+                - name: RemoveRequestHeader
+                  args:
+                    name: Accept-Encoding
+                - name: SetResponseHeader
+                  args:
+                    name: Cache-Control
+                    value: no-cache, no-transform
+                - name: SetResponseHeader
+                  args:
+                    name: X-Accel-Buffering
+                    value: "no"
+              order: 1
+            # 图像生成耗时较长，单独放宽超时
+            - id: agent-image-service
+              uri: lb://agent-service
+              predicates:
+                - Path=/api/agent/image
+              metadata:
+                response-timeout: 180000
+              order: 2
             - id: agent-service
               uri: lb://agent-service
               predicates:
                 - Path=/api/agent/**
-              order: 1
+              order: 3
             - id: user-service
               uri: lb://user-service
               predicates:
                 - Path=/api/user/**
-              order: 2
+              order: 4
           globalcors:
             cors-configurations:
               '[/**]':
-                allowedOriginPatterns: "*"
-                allowedMethods: "*"
-                allowedHeaders: "*"
+                # 仅放行前端域名白名单，生产环境通过 GATEWAY_CORS_ORIGINS 覆盖，禁止 *
+                allowedOriginPatterns: ${GATEWAY_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080}
+                allowedMethods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+                allowedHeaders: Authorization,Content-Type,Accept,Origin,X-Requested-With,X-Trace-Id
+                exposedHeaders: Content-Disposition,Content-Type,X-Trace-Id
                 allowCredentials: true
                 maxAge: 3600
           httpclient:
-            # 兼容大模型流式响应与长耗时请求
-            response-timeout: 60s
+            connect-timeout: 5000
+            # 普通接口 30s 超时；流式与图像路由通过 metadata.response-timeout 覆盖（毫秒）
+            response-timeout: 30s
+            # 关闭网关侧 HTTP 压缩，避免 SSE 响应被攒块
+            compression: false
+            pool:
+              type: fixed
+              max-connections: 500
+              max-idle-time: 30s
+              max-life-time: 5m
+              eviction-interval: 60s
+# 网关放行白名单：命中路径或携带 Authorization 的请求直接转发，其余返回 401
+gateway:
+  whitelist:
+    enabled: true
+    # 与下游 Sa-Token 的 token-name 保持一致（无 Bearer 前缀）
+    token-name: Authorization
+    allow-options: true
+    paths:
+      # 认证入口
+      - /api/user/login
+      - /api/user/register
+      # user-service 接口文档（含 context-path）
+      - /api/user/doc.html
+      - /api/user/v3/api-docs/**
+      - /api/user/swagger-ui/**
+      - /api/user/swagger-ui.html
+      - /api/user/webjars/**
+      - /api/user/favicon.ico
+      # Druid 监控页（由 Druid 自身账号密码保护）
+      - /api/user/druid/**
+      # agent-service 接口文档（含 context-path）
+      - /api/agent/doc.html
+      - /api/agent/v3/api-docs/**
+      - /api/agent/swagger-ui/**
+      - /api/agent/swagger-ui.html
+      - /api/agent/webjars/**
+      - /api/agent/favicon.ico
+      # 网关本地文档与静态资源入口
+      - /doc.html
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /swagger-ui.html
+      - /webjars/**
+      - /favicon.ico
+      # 健康检查（仅 health/info，不放行 env/heapdump 等敏感端点）
+      - /actuator/health
+      - /actuator/health/**
+      - /actuator/info
+      # Prometheus 抓取端点：仅内网可达，生产环境须通过防火墙/NetworkPolicy 限制来源 IP
+      - /actuator/prometheus
+  body:
+    # 请求体上限，超限返回 413 标准 JSON（RequestBodySizeFilter）
+    max-size: 10MB
+  sse:
+    # 需要流式保障的路径前缀（SseStreamFilter）
+    paths:
+      - /api/agent/chat
+  access-log:
+    # 网关访问日志（AccessLogFilter），输出到 logger gateway.access
+    enabled: true
+    # 高频健康检查路径不记录访问日志
+    exclude-paths:
+      - /actuator/health
+      - /actuator/health/**
+      - /favicon.ico
+    # 默认不记录 query，避免 token/密码等敏感参数入日志
+    log-query: false
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # prometheus 仅在网关内网可达时开放，不放行到白名单
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles:
+        http.server.requests: 0.5,0.95,0.99
+      percentiles-histogram:
+        http.server.requests: true
