@@ -20,90 +20,1168 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* 登录 / 注册页 */
+/* =========================================================================
+   认证页（登录 / 注册）设计系统
+   —— 所有 token 与 Element Plus 覆写均限定在 .auth-shell 作用域内，
+      不影响其它页面
+   ========================================================================= */
+
 .auth-shell {
+  /* ---- Design tokens（浅色科技风：青绿 → 蓝紫，与 Agent 背景图同源） ---- */
+  --auth-bg: #eef5f6; /* 背景图加载前的兜底色 */
+  --auth-card-bg: rgba(242, 246, 247, 0.9); /* 与背景图同源的冰青底色 */
+  --auth-surface: #e9f1f2;
+  --auth-text: #122a31;
+  --auth-text-2: #47646d;
+  --auth-text-3: #6b8791; /* 仅用于白底 */
+  --auth-primary: #0e9f94;
+  --auth-primary-hover: #0c8d83;
+  --auth-primary-active: #0a756d;
+  --auth-accent: #6a6ff0; /* 渐变收尾的蓝紫 */
+  --auth-primary-soft: #e3f4f2;
+  --auth-signal: #2fd4c3; /* 仅装饰：信号线 / 提示条竖条 */
+  --auth-success: #17845a;
+  --auth-success-soft: #12694a;
+  --auth-danger: #b42318;
+  --auth-danger-bg: #fef1ef;
+  --auth-divider: #eaf1f2;
+  --auth-card-border: rgba(255, 255, 255, 0.75);
+  --auth-control-border: #c9dde1;
+  --auth-control-border-hover: #8fb3ba;
+  --auth-disabled-bg: #e2ecee;
+  --auth-disabled-text: #6b8791;
+  --auth-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* ---- Element Plus 局部变量覆写 ---- */
+  --el-color-primary: #0e9f94;
+  --el-color-primary-light-3: #5cbdb5;
+  --el-color-primary-light-5: #87d0ca;
+  --el-color-primary-light-7: #b3e3df;
+  --el-color-primary-light-8: #cceeea;
+  --el-color-primary-light-9: #e5f6f4;
+  --el-color-primary-dark-2: #0c8d83;
+  --el-color-danger: #b42318;
+  --el-color-danger-light-9: #fef1ef;
+  --el-text-color-primary: #10242b;
+  --el-text-color-regular: #10242b;
+  --el-text-color-secondary: #4a6068;
+  --el-text-color-placeholder: #65797f;
+  --el-border-color: #7e9196;
+  --el-border-color-hover: #5a7178;
+  --el-border-radius-base: 8px;
+  --el-checkbox-input-border-color-hover: #0c6a7d;
+  --el-checkbox-checked-bg-color: #0c6a7d;
+  --el-checkbox-checked-input-border-color: #0c6a7d;
+  --el-checkbox-text-color: #4a6068;
+  --el-checkbox-checked-text-color: #10242b;
+
+  /* ---- 布局骨架 ---- */
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px 16px;
+  min-height: 100dvh;
+  padding-inline: 16px;
+  padding-block: 48px;
+  background-color: var(--auth-bg);
+  font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  color: var(--auth-text);
+}
+
+/* 背景图（首次加载淡入 600ms） */
+.auth-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  /* ?v=20270101 用于替换同名背景图后击穿浏览器旧缓存 */
+  background: url('/auth-bg.jpg?v=20270101') center / cover no-repeat;
+  opacity: 0;
+  animation: auth-bg-in 600ms ease-out both;
+}
+
+/* 淡雅提亮遮罩：背景图四角元素较密，轻罩一层让卡片区域更聚焦 */
+.auth-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
-    radial-gradient(circle at 15% 20%, rgba(64, 158, 255, 0.35), transparent 42%),
-    radial-gradient(circle at 85% 80%, rgba(103, 194, 58, 0.22), transparent 45%),
-    linear-gradient(135deg, #0f2027 0%, #203a43 52%, #2c5364 100%);
+    radial-gradient(
+      120% 90% at 50% 50%,
+      rgba(255, 255, 255, 0) 55%,
+      rgba(235, 244, 245, 0.6) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(246, 250, 250, 0.16) 0%,
+      rgba(240, 247, 248, 0.28) 100%
+    );
 }
 
-.auth-card {
+@keyframes auth-bg-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------- 卡片（浅色毛玻璃 · 品牌面板 + 表单分栏） ---------- */
+.auth-shell .auth-card {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: stretch;
   width: 100%;
-  max-width: 420px;
-  border-radius: 12px;
-  padding: 8px 12px 4px;
+  max-width: 920px;
+  margin-block: auto;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--auth-card-bg);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid var(--auth-card-border);
+  border-radius: 18px;
+  box-shadow:
+    0 24px 60px -20px rgba(15, 74, 87, 0.25),
+    0 2px 8px rgba(15, 74, 87, 0.08);
+  animation: auth-card-in 280ms cubic-bezier(0.2, 0.7, 0.2, 1) 40ms both;
 }
 
-.register-card {
-  max-width: 460px;
+.auth-shell .auth-card--register {
+  max-width: 960px;
 }
 
-.auth-brand {
-  text-align: center;
-  margin-bottom: 26px;
+/* 卡片顶边 2px 渐变信号线（青绿 → 蓝紫，呼应背景图与主按钮） */
+.auth-shell .auth-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 17px 0 0 0;
+  background: linear-gradient(
+    90deg,
+    #0e9f94,
+    #2fd4c3 38%,
+    #6a6ff0 86%,
+    rgba(106, 111, 240, 0)
+  );
+  pointer-events: none;
 }
 
-.auth-logo {
-  width: 56px;
-  height: 56px;
-  margin: 0 auto 12px;
-  border-radius: 14px;
+@keyframes auth-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- 左侧品牌渐变面板 ---------- */
+.auth-shell .auth-aside {
+  position: relative;
+  flex: 0 0 340px;
+  display: flex;
+  flex-direction: column;
+  padding: 34px 32px 28px;
+  overflow: hidden;
+  color: #ffffff;
+  background: linear-gradient(168deg, #14b3a6 0%, #0e9f94 38%, #5b5fe8 100%);
+}
+
+/* 右上高光 */
+.auth-shell .auth-aside::before {
+  content: '';
+  position: absolute;
+  top: -90px;
+  right: -90px;
+  width: 250px;
+  height: 250px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0) 68%
+  );
+  pointer-events: none;
+}
+
+/* 左下装饰点阵 */
+.auth-shell .auth-aside::after {
+  content: '';
+  position: absolute;
+  left: 28px;
+  bottom: 96px;
+  width: 130px;
+  height: 96px;
+  background-image: radial-gradient(
+    rgba(255, 255, 255, 0.28) 1px,
+    transparent 1.6px
+  );
+  background-size: 15px 15px;
+  -webkit-mask-image: linear-gradient(
+    200deg,
+    rgba(0, 0, 0, 0.9),
+    transparent 78%
+  );
+  mask-image: linear-gradient(200deg, rgba(0, 0, 0, 0.9), transparent 78%);
+  pointer-events: none;
+}
+
+.auth-shell .aside-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-shell .aside-logo {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: none;
+}
+
+.auth-shell .aside-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.auth-shell .aside-sub {
+  margin: 1px 0 0;
+  font-family: var(--auth-mono);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  letter-spacing: 0.18em;
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.auth-shell .aside-slogan {
+  position: relative;
+  z-index: 1;
+  margin: 26px 0 28px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+}
+
+.auth-shell .aside-features {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-shell .aside-feature {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.auth-shell .feature-icon {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  background: linear-gradient(135deg, #409eff, #337ecc);
 }
 
-.auth-brand h1 {
-  margin: 0;
-  font-size: 22px;
+.auth-shell .feature-text strong {
+  display: block;
+  font-size: 13.5px;
   font-weight: 600;
-  color: #303133;
+  line-height: 18px;
+  color: #ffffff;
 }
 
-.auth-brand p {
-  margin: 6px 0 0;
+.auth-shell .feature-text em {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 16px;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+.auth-shell .aside-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+
+.auth-shell .aside-tag {
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.12);
+  font-family: var(--auth-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 14px;
+  letter-spacing: 0.12em;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+
+/* ---------- 右侧表单区 ---------- */
+.auth-shell .auth-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 34px 44px 28px;
+}
+
+/* 欢迎标题 */
+.auth-shell .auth-welcome {
+  margin: 2px 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  color: var(--auth-text);
+}
+
+.auth-shell .auth-welcome-sub {
+  margin: 0 0 20px;
   font-size: 13px;
-  color: #909399;
+  line-height: 18px;
+  color: var(--auth-text-3);
 }
 
-.auth-form-extra {
+/* 窄屏才显示的紧凑品牌行（叠加 .auth-brand 提高优先级，避免被后面的基础规则覆盖） */
+.auth-shell .auth-brand.auth-brand--mobile {
+  display: none;
+}
+
+.auth-shell .auth-brand-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--auth-text);
+}
+
+/* ---------- 品牌区（卡内左对齐） ---------- */
+.auth-shell .auth-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.auth-shell .auth-card--register .auth-brand {
+  margin-bottom: 20px;
+}
+
+.auth-shell .auth-logo {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  color: #ffffff;
+  background: linear-gradient(150deg, #14b3a6, #6a6ff0);
+  box-shadow: 0 4px 12px -4px rgba(14, 159, 148, 0.45);
+}
+
+.auth-shell .auth-brand h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 24px;
+  color: var(--auth-text);
+}
+
+.auth-shell .auth-brand p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--auth-text-3);
+}
+
+/* ---------- 表单基础 ---------- */
+/* 字段间距：吸收 absolute 定位的错误行（14px 占位）后留 8px / 4px 呼吸 */
+.auth-shell .el-form-item {
+  margin-bottom: 22px;
+}
+
+.auth-shell .auth-form--register .el-form-item {
+  margin-bottom: 18px;
+}
+
+.auth-shell .el-form-item .el-form-item__label {
+  display: block;
+  height: auto;
+  margin-bottom: 8px;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--auth-text-2);
+}
+
+.auth-shell .el-form-item__content {
+  line-height: normal;
+}
+
+/* 原生绝对定位错误行：不撑高、不推按钮、不压下一字段 */
+.auth-shell .el-form-item__error {
+  position: absolute;
+  top: 100%;
+  bottom: auto;
+  left: 0;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--auth-danger);
+  animation: auth-fade-in 140ms ease-out;
+}
+
+@keyframes auth-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.auth-shell .auth-field-hint {
+  flex: 0 0 100%;
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--auth-text-2);
+}
+
+.auth-shell .auth-field-label {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--auth-text-2);
+}
+
+/* ---------- 输入框（白底凸出层次；底色全程恒定，杜绝自动填充色块） ---------- */
+.auth-shell .el-input,
+.auth-shell .el-input--large {
+  --el-input-height: 44px;
+  --el-input-border-radius: 10px;
+  --el-input-text-color: #122a31;
+  --el-input-bg-color: #ffffff;
+  --el-input-border-color: #d7e7ea;
+  --el-input-hover-border-color: #8fb3ba;
+  --el-input-focus-border-color: #0e9f94;
+  --el-input-placeholder-color: #8aa3ac;
+  --el-input-icon-color: #a3bcc3;
+  --el-input-disabled-text-color: #8fb3ba;
+}
+
+.auth-shell .el-input .el-input__wrapper {
+  padding: 1px 12px;
+  background-color: #ffffff;
+  border-radius: 10px;
+  /* 无描边、无光晕：仅保留白底圆角 */
+  box-shadow: none;
+  transition: none;
+}
+
+.auth-shell .el-input .el-input__wrapper:hover {
+  box-shadow: none;
+}
+
+/* 聚焦不改底色、不加描边光晕，避免与 Chrome 自动填充的平铺色冲突 */
+.auth-shell .el-input .el-input__wrapper.is-focus {
+  box-shadow: none;
+}
+
+.auth-shell .el-input .el-input__inner {
+  height: 42px;
+  font-size: 15px;
+  color: var(--auth-text);
+  letter-spacing: normal;
+}
+
+.auth-shell .el-input .el-input__inner::placeholder {
+  color: #8aa3ac;
+  opacity: 1;
+}
+
+.auth-shell .el-input .el-input__prefix-inner,
+.auth-shell .el-input .el-input__suffix-inner {
+  color: var(--auth-control-border);
+}
+
+.auth-shell .el-input .el-input__prefix-inner .el-icon,
+.auth-shell .el-input .el-input__suffix-inner .el-icon {
+  font-size: 16px;
+  color: var(--auth-control-border);
+}
+
+.auth-shell .el-input .el-input__prefix-inner > :last-child {
+  margin-right: 8px;
+}
+
+/* 禁用态 */
+.auth-shell .el-input.is-disabled .el-input__wrapper {
+  background-color: #eaf3f4;
+  box-shadow: 0 0 0 1px var(--auth-divider) inset;
+}
+
+.auth-shell .el-input.is-disabled .el-input__inner {
+  color: #5a7178;
+  -webkit-text-fill-color: #5a7178;
+}
+
+/* 错误态 */
+/* 错误态：不改底色（同聚焦策略），仅红色描边 + 光晕 */
+.auth-shell .el-form-item.is-error .el-input .el-input__wrapper {
+  background-color: #ffffff;
+  box-shadow: 0 0 0 1px var(--auth-danger) inset;
+}
+
+.auth-shell .el-form-item.is-error .el-input .el-input__wrapper.is-focus {
+  box-shadow:
+    0 0 0 1.5px var(--auth-danger) inset,
+    0 0 0 4px rgba(180, 35, 24, 0.12);
+}
+
+/* Chrome 自动填充：平铺色与输入框底色完全一致（白色），后缀区不再出现色块 */
+.auth-shell .el-input .el-input__inner:-webkit-autofill,
+.auth-shell .el-input .el-input__inner:-webkit-autofill:hover,
+.auth-shell .el-input .el-input__inner:-webkit-autofill:focus,
+.auth-shell .el-input .el-input__inner:-webkit-autofill:active {
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+  -webkit-text-fill-color: #122a31;
+  caret-color: #122a31;
+  transition: background-color 9999s ease-out 0s;
+}
+
+/* ---------- 主分段切换（登录方式） ---------- */
+/* EP 的 .el-radio-group 自带 align-items:center，会让 flex 子项不再拉伸、inner 的
+   height:100% 在父高 auto 时失效（pill 只剩 15px）。这里显式 stretch + height:100%。 */
+.auth-shell .segmented {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  height: 40px;
+  padding: 3px;
+  background-color: var(--auth-surface);
+  border-radius: 8px;
+  font-size: 0;
+}
+
+.auth-shell .segmented .el-radio-button {
+  flex: 1 1 0;
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  outline: none;
+}
+
+.auth-shell .segmented .el-radio-button .el-radio-button__inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0 4px;
+  /* 透明描边占位：避免选中切换时盒模型跳动 */
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background-color: transparent;
+  box-shadow: none;
+  /* EP 给 inner 写了 outline: var(--el-border)，会在每项外圈画一条灰边 */
+  outline: none;
+  color: var(--auth-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.auth-shell .segmented .el-radio-button .el-radio-button__inner:hover {
+  color: var(--auth-text);
+}
+
+/* EP 对首个按钮写了 box-shadow:none !important，选中态必须 !important 才能压过；
+   其选中态链是 .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled)
+   + .el-radio-button__inner（0,5,0），border-color 会回写成主色，这里显式压回透明 */
+.auth-shell .segmented .el-radio-button.is-active .el-radio-button__inner {
+  background-color: #ffffff;
+  border-color: transparent;
+  color: var(--auth-text);
+  font-weight: 600;
+  box-shadow:
+    inset 0 0 0 1px var(--auth-control-border),
+    0 1px 2px rgba(3, 10, 13, 0.06) !important;
+}
+
+.auth-shell
+  .segmented
+  .el-radio-button__original-radio:focus-visible
+  + .el-radio-button__inner {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 1px;
+}
+
+.auth-shell .login-mode-switch {
+  margin-bottom: 16px;
+}
+
+/* ---------- 凭证切换（下划线文字式） ---------- */
+.auth-shell .credential-switch {
+  margin-bottom: 16px;
+}
+
+.auth-shell .credential-group {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 34px;
+  width: 100%;
+  font-size: 0;
+}
+
+.auth-shell .credential-group .el-radio-button {
+  flex: 0 0 auto;
+  display: flex;
+  height: 100%;
+  outline: none;
+}
+
+.auth-shell .credential-group .el-radio-button .el-radio-button__inner {
+  display: flex;
+  align-items: center;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  outline: none;
+  color: var(--auth-text-3);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.auth-shell .credential-group .el-radio-button .el-radio-button__inner:hover {
+  color: var(--auth-text-2);
+}
+
+.auth-shell .credential-group .el-radio-button.is-active .el-radio-button__inner {
+  background-color: transparent;
+  color: var(--auth-primary);
+  font-weight: 600;
+  box-shadow: none;
+  border-bottom-color: var(--auth-primary);
+}
+
+.auth-shell
+  .credential-group
+  .el-radio-button__original-radio:focus-visible
+  + .el-radio-button__inner {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 1px;
+}
+
+/* ---------- 验证码行 ---------- */
+.auth-shell .code-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.auth-shell .code-row .el-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.auth-shell .code-row .code-input .el-input__inner {
+  letter-spacing: 0.18em;
+}
+
+.auth-shell .code-send-btn.el-button {
+  flex: 0 0 auto;
+  width: 108px;
+  height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid var(--auth-control-border);
+  border-radius: 10px;
+  background-color: #ffffff;
+  color: var(--auth-primary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.auth-shell .code-send-btn.el-button:hover,
+.auth-shell .code-send-btn.el-button:focus {
+  border-color: var(--auth-primary);
+  background-color: var(--auth-primary-soft);
+  color: var(--auth-primary);
+}
+
+.auth-shell .code-send-btn.el-button:active {
+  background-color: var(--auth-primary-soft);
+}
+
+.auth-shell .code-send-btn.el-button:focus-visible {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 2px;
+}
+
+.auth-shell .code-send-btn.el-button.is-disabled,
+.auth-shell .code-send-btn.el-button.is-disabled:hover,
+.auth-shell .code-send-btn.el-button.is-disabled:focus {
+  border-color: #dce5e7;
+  background-color: var(--auth-surface);
+  color: var(--auth-text-2);
+}
+
+/* ---------- 演示提示条 ---------- */
+.auth-shell .code-hint {
+  margin: 14px 0 16px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--auth-signal);
+  border-radius: 0 6px 6px 0;
+  background-color: var(--auth-surface);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--auth-text-2);
+}
+
+.auth-shell .code-hint.is-warn {
+  border-left-color: var(--auth-danger);
+  background-color: var(--auth-danger-bg);
+  color: var(--auth-danger);
+}
+
+/* 已发送态：在「·」处干净分成两行，避免在词中间断行 */
+.auth-shell .code-hint .hint-line {
+  display: block;
+}
+
+/* （手机号 138****8000）整组不可内部断行，窄屏时整组换到下一行 */
+.auth-shell .code-hint .hint-token {
+  white-space: nowrap;
+}
+
+.auth-shell .code-hint .hint-code {
+  font-family: var(--auth-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: inherit;
+  user-select: text;
+}
+
+/* ---------- 记住我 / 忘记密码 ---------- */
+.auth-shell .auth-form-extra {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -4px 0 18px;
-  min-height: 22px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.auth-tip {
-  font-size: 12px;
-  color: #909399;
-}
-
-.auth-submit {
-  width: 100%;
-  letter-spacing: 2px;
-}
-
-.auth-footer {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid #ebeef5;
-  text-align: center;
+.auth-shell .el-checkbox {
+  height: 26px;
+  margin-right: 0;
   font-size: 13px;
-  color: #606266;
+  font-weight: 400;
+}
+
+.auth-shell .el-checkbox .el-checkbox__inner {
+  border-color: var(--auth-control-border);
+}
+
+.auth-shell .el-checkbox__input.is-checked .el-checkbox__inner,
+.auth-shell .el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  background-color: var(--auth-primary);
+  border-color: var(--auth-primary);
+}
+
+.auth-shell .el-checkbox__input.is-checked + .el-checkbox__label {
+  color: var(--auth-text);
+}
+
+.auth-shell .el-checkbox__original:focus-visible + .el-checkbox__inner {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 2px;
+}
+
+.auth-shell .auth-tip {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--auth-text-3);
+}
+
+/* ---------- 主按钮（青绿 → 蓝紫 渐变主题） ---------- */
+.auth-shell .auth-submit.el-button {
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #14b3a6 0%, #0e9f94 45%, #6a6ff0 100%);
+  box-shadow: 0 6px 16px -6px rgba(14, 159, 148, 0.45);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  transition:
+    box-shadow 160ms ease,
+    filter 160ms ease,
+    transform 120ms ease;
+}
+
+.auth-shell .auth-submit.el-button:hover,
+.auth-shell .auth-submit.el-button:focus {
+  background: linear-gradient(135deg, #16c1b3 0%, #10aea2 45%, #7b80f5 100%);
+  box-shadow: 0 8px 22px -6px rgba(20, 179, 166, 0.55);
+  color: #ffffff;
+}
+
+.auth-shell .auth-submit.el-button:active {
+  background: linear-gradient(135deg, #0f9d90 0%, #0c8d83 45%, #5c61dd 100%);
+  box-shadow: 0 4px 10px -6px rgba(14, 159, 148, 0.5);
+  transform: translateY(1px);
+}
+
+.auth-shell .auth-submit.el-button:focus-visible {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 2px;
+}
+
+.auth-shell .auth-submit.el-button.is-loading,
+.auth-shell .auth-submit.el-button.is-loading:hover {
+  background: linear-gradient(135deg, #14b3a6 0%, #0e9f94 45%, #6a6ff0 100%);
+  filter: saturate(0.85) brightness(0.96);
+  color: #ffffff;
+}
+
+.auth-shell .auth-submit.el-button.is-disabled,
+.auth-shell .auth-submit.el-button.is-disabled:hover,
+.auth-shell .auth-submit.el-button.is-disabled:focus {
+  background-color: var(--auth-disabled-bg);
+  color: var(--auth-disabled-text);
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+/* ---------- 密码显隐按钮 ---------- */
+.auth-shell .pwd-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--auth-control-border);
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.auth-shell .pwd-toggle:hover {
+  color: var(--auth-text);
+}
+
+.auth-shell .pwd-toggle:focus-visible {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 2px;
+}
+
+.auth-shell .pwd-toggle .el-icon {
+  font-size: 16px;
+}
+
+/* ---------- 页脚切换行 ---------- */
+.auth-shell .auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--auth-divider);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--auth-text-2);
+}
+
+.auth-shell .auth-footer .auth-link.el-button {
+  height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--auth-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.auth-shell .auth-footer .auth-link.el-button:hover,
+.auth-shell .auth-footer .auth-link.el-button:focus {
+  background-color: var(--auth-primary-soft);
+  color: var(--auth-primary-hover);
+}
+
+.auth-shell .auth-footer .auth-link.el-button:focus-visible {
+  outline: 2px solid var(--auth-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- 无障碍工具 ---------- */
+.auth-shell .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* =========================================================================
+   响应式
+   ========================================================================= */
+
+@media (max-width: 1024px) {
+  .auth-shell {
+    padding-block: 32px;
+  }
+}
+
+/* 窄屏：隐藏品牌面板，回退为单列表单卡片 */
+@media (max-width: 960px) {
+  .auth-shell .auth-aside {
+    display: none;
+  }
+
+  .auth-shell .auth-card,
+  .auth-shell .auth-card--register {
+    max-width: 460px;
+  }
+
+  .auth-shell .auth-brand.auth-brand--mobile {
+    display: flex;
+    margin-bottom: 20px;
+  }
+}
+
+@media (max-width: 767px) {
+  .auth-shell {
+    padding-inline: 12px;
+    padding-block: 16px calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .auth-shell::before {
+    background-position: 50% 38%;
+    background-attachment: scroll;
+  }
+
+  .auth-shell .auth-card,
+  .auth-shell .auth-card--register {
+    max-width: none;
+  }
+
+  .auth-shell .auth-main {
+    padding: 24px 18px;
+  }
+
+  .auth-shell .auth-logo {
+    flex: 0 0 36px;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+  }
+
+  .auth-shell .auth-brand h1 {
+    font-size: 18px;
+  }
+
+  .auth-shell .auth-brand p {
+    font-size: 12px;
+  }
+}
+
+/* 高度档必须写在宽度档（≤480）之前：手机上宽度档的 24px 要赢 */
+@media (max-height: 800px) {
+  .auth-shell {
+    padding-block: 16px;
+  }
+}
+
+@media (max-height: 720px) {
+  .auth-shell .auth-card {
+    margin-block: 0;
+  }
+}
+
+@media (max-width: 1024px) and (max-height: 720px) {
+  .auth-shell .auth-card {
+    margin-block: auto;
+  }
 }
 
 @media (max-width: 480px) {
-  .auth-card,
-  .register-card {
-    max-width: 100%;
+  .auth-shell {
+    padding-inline: 12px;
+    padding-block: 24px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .auth-shell .code-send-btn.el-button {
+    width: 96px;
+  }
+}
+
+@media (max-width: 360px) {
+  .auth-shell .segmented .el-radio-button .el-radio-button__inner {
+    padding: 0 2px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .auth-shell .code-send-btn.el-button {
+    width: 96px;
+    font-size: 14px;
+  }
+
+  .auth-shell .auth-form-extra {
+    gap: 8px;
+  }
+}
+
+/* 触摸设备：命中区 ≥44px */
+@media (pointer: coarse) {
+  .auth-shell .segmented {
+    height: 44px;
+  }
+
+  .auth-shell .credential-group {
+    height: 44px;
+  }
+
+  .auth-shell .auth-submit.el-button {
+    height: 48px;
+  }
+
+  .auth-shell .el-checkbox {
+    height: 44px;
+  }
+
+  .auth-shell .auth-form-extra {
+    min-height: 44px;
+  }
+
+  .auth-shell .auth-footer .auth-link.el-button {
+    height: 44px;
+  }
+
+  /* 密码显隐 40×40 触区 */
+  .auth-shell .pwd-toggle {
+    width: 40px;
+    height: 40px;
+    margin-right: -10px;
+  }
+
+  /* clearable 触区扩展到 40×40（只扩大命中区，不改行高） */
+  .auth-shell .el-input .el-input__clear {
+    position: relative;
+    font-size: 16px;
+  }
+
+  .auth-shell .el-input .el-input__clear::after {
+    content: '';
+    position: absolute;
+    inset: -12px -12px;
+  }
+
+  .auth-shell .el-input,
+  .auth-shell .el-checkbox,
+  .auth-shell .el-radio-button,
+  .auth-shell .el-button {
+    scroll-margin-block: 96px;
+  }
+}
+
+/* 降低动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  .auth-shell,
+  .auth-shell * {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .auth-shell .auth-card,
+  .auth-shell .auth-submit.el-button:active {
+    transform: none !important;
   }
 }

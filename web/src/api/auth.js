@@ -1,8 +1,13 @@
 import { request } from './request'
 
-/** 登录：username / phone / email 三选一 + password */
+/** 登录：密码登录传 username/phone/email + password；验证码登录传 phone/email + code + loginType=code */
 export function login(data) {
   return request('/user/login', { method: 'POST', data, auth: false })
+}
+
+/** 发送验证码：target 为手机号或邮箱，type 为 PHONE 或 EMAIL */
+export function sendVerifyCode(data) {
+  return request('/user/send/code', { method: 'POST', data, auth: false })
 }
 
 /** 注册：username、email、phone、password 均必填（数据库列 NOT NULL） */

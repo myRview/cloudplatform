@@ -72,11 +72,18 @@ export async function request(path, options = {}) {
   if ((response.status === 401 || result?.code === 401) && auth) {
     clearAllAuth()
     window.dispatchEvent(new CustomEvent('auth:unauthorized', { detail: { message } }))
-    throw new Error(message)
+    const error = new Error(message)
+    error.code = 401
+    error.status = response.status
+    throw error
   }
 
   if (!response.ok || result?.code !== 0) {
-    throw new Error(message)
+    // 保留业务码与 HTTP 状态，便于调用方按错误类型做精细处理（如聚焦对应输入框）
+    const error = new Error(message)
+    if (result?.code !== undefined) error.code = result.code
+    error.status = response.status
+    throw error
   }
 
   return result.data

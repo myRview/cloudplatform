@@ -181,6 +181,7 @@ onMounted(() => loadLogs())
         row-key="id"
       >
         <el-table-column prop="id" label="留痕 ID" width="80" align="center" />
+        <el-table-column prop="messageId" label="留痕编号" min-width="180" show-overflow-tooltip />
         <el-table-column label="操作人" min-width="110">
           <template #default="{ row }">
             <div class="cell-user">
@@ -247,7 +248,8 @@ onMounted(() => loadLogs())
     <el-dialog v-model="detailVisible" title="留痕详情" width="min(560px, 94vw)" align-center>
       <template v-if="detailRow">
         <div class="detail-list">
-          <div class="detail-row"><span>留痕编号</span><strong>{{ detailRow.id }}</strong></div>
+          <div class="detail-row"><span>记录编号</span><strong>{{ detailRow.id }}</strong></div>
+          <div class="detail-row"><span>留痕编号</span><strong>{{ detailRow.messageId || '-' }}</strong></div>
           <div class="detail-row">
             <span>操作人</span>
             <strong>{{ detailRow.operatorUsername || '-' }}（ID {{ detailRow.operatorId }}）</strong>
