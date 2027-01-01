@@ -248,7 +248,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         return empty;
     }
 
-    /** 批量查询用户角色，避免列表逐行查询 */
+    /**
+     * 批量查询用户角色，避免列表逐行查询
+     */
     private Map<Integer, List<RoleVO>> batchRoles(List<Integer> userIds) {
         Map<Integer, List<RoleVO>> result = new HashMap<>();
         if (userIds == null || userIds.isEmpty()) {
@@ -334,7 +336,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         return StrUtil.isNotBlank(request.getCode());
     }
 
-    /** 账号密码登录 */
+    /**
+     * 账号密码登录
+     */
     private LoginUserVO loginByPassword(LoginRequest request) {
         String identify = StrUtil.isNotBlank(request.getUsername()) ? request.getUsername()
                 : StrUtil.isNotBlank(request.getEmail()) ? request.getEmail() : request.getPhone();
@@ -394,7 +398,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         }
     }
 
-    /** 手机号 / 邮箱验证码登录 */
+    /**
+     * 手机号 / 邮箱验证码登录
+     */
     private LoginUserVO loginByCode(LoginRequest request) {
         boolean isPhone = StrUtil.isNotBlank(request.getPhone());
         boolean isEmail = !isPhone && StrUtil.isNotBlank(request.getEmail());
@@ -488,7 +494,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         redisCache.delete(failKey);
     }
 
-    /** 登录成功后的公共处理：更新登录信息、签发 Token、刷新权限缓存并写成功日志 */
+    /**
+     * 登录成功后的公共处理：更新登录信息、签发 Token、刷新权限缓存并写成功日志
+     */
     private LoginUserVO completeLogin(UserEntity user, String maskedIdentify, String clientIp, String userAgent) {
         // 回写最后登录时间与 IP（供用户列表展示）
         UserEntity loginUpdate = new UserEntity();
@@ -517,7 +525,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         return loginUser;
     }
 
-    /** 投递登录日志消息到 MQ（异步落库，失败不影响主流程，登录标识必须为脱敏值） */
+    /**
+     * 投递登录日志消息到 MQ（异步落库，失败不影响主流程，登录标识必须为脱敏值）
+     */
     private void writeLoginLog(Integer userId, String username, String maskedIdentify,
                                String clientIp, String userAgent, int status, String failureReason) {
         LoginLogMessage message = new LoginLogMessage(

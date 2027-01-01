@@ -39,4 +39,16 @@ public interface ChatTokenUsageService {
      * @param model 可选模型名称，与 ModelEnum 一致
      */
     ChatDailyUsageVO dailyUsage(String month, String model);
+
+    /**
+     * 汇总当前登录用户今日（自然日）的 token 消耗，按模型分组
+     */
+    ChatUsageStatsVO getUserCount();
+
+    /**
+     * 统计当前登录用户近 N 天（含今天）每天的总 token 消耗，按日期升序。
+     *
+     * @param days 统计天数，1-30
+     */
+    List<ChatDailyUsageVO.DayUsage> myDailyUsage(int days);
 }

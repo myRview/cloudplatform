@@ -61,4 +61,20 @@ public class ChatTokenUsageController {
         return Result.ok(chatTokenUsageService.dailyUsage(month, model));
     }
 
+
+    @SaCheckLogin
+    @Operation(summary = "查询当前用户今日的 token 消耗汇总（按模型分组）")
+    @GetMapping("/user/count")
+    public Result<ChatUsageStatsVO> getUserCount() {
+        return Result.ok(chatTokenUsageService.getUserCount());
+    }
+
+    @SaCheckLogin
+    @Operation(summary = "查询当前用户近 N 天每天的总 token 消耗",
+            description = "days 统计天数（1-30，不传默认 7），含今天，按日期升序返回；无消耗的日期返回 0")
+    @GetMapping("/user/daily")
+    public Result<List<ChatDailyUsageVO.DayUsage>> myDailyUsage(@RequestParam(required = false, defaultValue = "7") Integer days) {
+        return Result.ok(chatTokenUsageService.myDailyUsage(days == null ? 7 : days));
+    }
+
 }

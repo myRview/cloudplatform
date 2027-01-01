@@ -84,35 +84,9 @@ public class ChatTokenUsageServiceImpl implements ChatTokenUsageService {
                         .select(ChatTokenUsageEntity::getModelName, ChatTokenUsageEntity::getInputTokens,
                                 ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens)
         );
-        ChatUsageStatsVO stats = new ChatUsageStatsVO();
-        stats.setTotalRequests(entities.size());
-        Map<String, ChatUsageStatsVO.ModelUsage> byModel = new HashMap<>();
-        for (ChatTokenUsageEntity entity : entities) {
-            long input = entity.getInputTokens() == null ? 0 : entity.getInputTokens();
-            long output = entity.getOutputTokens() == null ? 0 : entity.getOutputTokens();
-            long total = entity.getTotalTokens() == null ? 0 : entity.getTotalTokens();
-            if (entity.getTotalTokens() != null) {
-                stats.setUsageReportedCount(stats.getUsageReportedCount() + 1);
-            }
-            stats.setTotalInputTokens(stats.getTotalInputTokens() + input);
-            stats.setTotalOutputTokens(stats.getTotalOutputTokens() + output);
-            stats.setTotalTokens(stats.getTotalTokens() + total);
-
-            ChatUsageStatsVO.ModelUsage item = byModel.computeIfAbsent(entity.getModelName(), name -> {
-                ChatUsageStatsVO.ModelUsage created = new ChatUsageStatsVO.ModelUsage();
-                created.setModelName(name);
-                return created;
-            });
-            item.setRequests(item.getRequests() + 1);
-            item.setInputTokens(item.getInputTokens() + input);
-            item.setOutputTokens(item.getOutputTokens() + output);
-            item.setTotalTokens(item.getTotalTokens() + total);
-        }
-        List<ChatUsageStatsVO.ModelUsage> list = new ArrayList<>(byModel.values());
-        list.sort(Comparator.comparingLong(ChatUsageStatsVO.ModelUsage::getTotalTokens).reversed());
-        stats.setByModel(list);
-        return stats;
+        return aggregateByModel(entities);
     }
+
 
     @Override
     public List<ChatTokenUsageVO> selectListByModel(String model) {
@@ -189,6 +163,98 @@ public class ChatTokenUsageServiceImpl implements ChatTokenUsageService {
             result.setTotalTokens(result.getTotalTokens() + item.getTotalTokens());
         }
         return result;
+    }
+
+    @Override
+    public List<ChatDailyUsageVO.DayUsage> myDailyUsage(int days) {
+        int limit = Math.min(Math.max(days, 1), 30);
+        LocalDate today = LocalDate.now();
+        LocalDate start = today.minusDays(limit - 1L);
+
+        // 预生成每天的占位，保证无消耗的日期也返回 0，前端可直接绘制连续趋势
+        List<ChatDailyUsageVO.DayUsage> result = new ArrayList<>(limit);
+        Map<LocalDate, ChatDailyUsageVO.DayUsage> dayMap = new HashMap<>(limit);
+        for (int i = 0; i < limit; i++) {
+            LocalDate date = start.plusDays(i);
+            ChatDailyUsageVO.DayUsage item = ChatDailyUsageVO.DayUsage.of(
+                    date.format(DateTimeFormatter.ISO_LOCAL_DATE), date.getDayOfMonth());
+            result.add(item);
+            dayMap.put(date, item);
+        }
+
+        List<ChatTokenUsageEntity> entities = chatTokenUsageMapper.selectList(
+                new LambdaQueryWrapper<ChatTokenUsageEntity>()
+                        .eq(ChatTokenUsageEntity::getUserId, currentUserId())
+                        .ge(ChatTokenUsageEntity::getCreateTime, start.atStartOfDay())
+                        .lt(ChatTokenUsageEntity::getCreateTime, today.plusDays(1).atStartOfDay())
+                        .select(ChatTokenUsageEntity::getCreateTime, ChatTokenUsageEntity::getInputTokens,
+                                ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens)
+        );
+        for (ChatTokenUsageEntity entity : entities) {
+            if (entity.getCreateTime() == null) {
+                continue;
+            }
+            ChatDailyUsageVO.DayUsage item = dayMap.get(entity.getCreateTime().toLocalDate());
+            if (item == null) {
+                continue;
+            }
+            item.setRequests(item.getRequests() + 1);
+            item.setInputTokens(item.getInputTokens() + (entity.getInputTokens() == null ? 0 : entity.getInputTokens()));
+            item.setOutputTokens(item.getOutputTokens() + (entity.getOutputTokens() == null ? 0 : entity.getOutputTokens()));
+            item.setTotalTokens(item.getTotalTokens() + (entity.getTotalTokens() == null ? 0 : entity.getTotalTokens()));
+        }
+        return result;
+    }
+
+
+
+    @Override
+    public ChatUsageStatsVO getUserCount() {
+        LocalDateTime start = LocalDate.now().atStartOfDay();
+        LocalDateTime end = start.plusDays(1);
+        List<ChatTokenUsageEntity> entities = chatTokenUsageMapper.selectList(
+                new LambdaQueryWrapper<ChatTokenUsageEntity>()
+                        .eq(ChatTokenUsageEntity::getUserId, currentUserId())
+                        .ge(ChatTokenUsageEntity::getCreateTime, start)
+                        .lt(ChatTokenUsageEntity::getCreateTime, end)
+                        .select(ChatTokenUsageEntity::getModelName, ChatTokenUsageEntity::getInputTokens,
+                                ChatTokenUsageEntity::getOutputTokens, ChatTokenUsageEntity::getTotalTokens)
+        );
+        return aggregateByModel(entities);
+    }
+
+    /**
+     * 按模型分组聚合用量明细：次数、输入/输出/总 token 与总计
+     */
+    private ChatUsageStatsVO aggregateByModel(List<ChatTokenUsageEntity> entities) {
+        ChatUsageStatsVO stats = new ChatUsageStatsVO();
+        stats.setTotalRequests(entities.size());
+        Map<String, ChatUsageStatsVO.ModelUsage> byModel = new HashMap<>();
+        for (ChatTokenUsageEntity entity : entities) {
+            long input = entity.getInputTokens() == null ? 0 : entity.getInputTokens();
+            long output = entity.getOutputTokens() == null ? 0 : entity.getOutputTokens();
+            long total = entity.getTotalTokens() == null ? 0 : entity.getTotalTokens();
+            if (entity.getTotalTokens() != null) {
+                stats.setUsageReportedCount(stats.getUsageReportedCount() + 1);
+            }
+            stats.setTotalInputTokens(stats.getTotalInputTokens() + input);
+            stats.setTotalOutputTokens(stats.getTotalOutputTokens() + output);
+            stats.setTotalTokens(stats.getTotalTokens() + total);
+
+            ChatUsageStatsVO.ModelUsage item = byModel.computeIfAbsent(entity.getModelName(), name -> {
+                ChatUsageStatsVO.ModelUsage created = new ChatUsageStatsVO.ModelUsage();
+                created.setModelName(name);
+                return created;
+            });
+            item.setRequests(item.getRequests() + 1);
+            item.setInputTokens(item.getInputTokens() + input);
+            item.setOutputTokens(item.getOutputTokens() + output);
+            item.setTotalTokens(item.getTotalTokens() + total);
+        }
+        List<ChatUsageStatsVO.ModelUsage> list = new ArrayList<>(byModel.values());
+        list.sort(Comparator.comparingLong(ChatUsageStatsVO.ModelUsage::getTotalTokens).reversed());
+        stats.setByModel(list);
+        return stats;
     }
 
     private YearMonth parseMonth(String month) {
