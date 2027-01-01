@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
               <div v-else class="usage-empty">暂无统计</div>
             </div>
           </el-popover>
-          <el-button link :icon="HomeFilled" title="返回工作台" @click="emit('navigate', 'dashboard')" />
+          <el-button v-if="isAdmin" link :icon="HomeFilled" title="返回工作台" @click="emit('navigate', 'dashboard')" />
           <el-button link :icon="Share" title="导出对话" @click="exportConversation" />
         </div>
       </header>

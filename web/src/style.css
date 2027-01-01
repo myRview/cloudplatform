@@ -249,8 +249,6 @@ body {
 }
 
 .auth-shell .aside-logo {
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.35);
   box-shadow: none;
 }
 
@@ -331,29 +329,6 @@ body {
   color: rgba(255, 255, 255, 0.74);
 }
 
-.auth-shell .aside-foot {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 24px;
-}
-
-.auth-shell .aside-tag {
-  padding: 4px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 999px;
-  background-color: rgba(255, 255, 255, 0.12);
-  font-family: var(--auth-mono);
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 14px;
-  letter-spacing: 0.12em;
-  color: rgba(255, 255, 255, 0.85);
-  white-space: nowrap;
-}
-
 /* ---------- 右侧表单区 ---------- */
 .auth-shell .auth-main {
   flex: 1 1 auto;
@@ -408,12 +383,8 @@ body {
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   border-radius: 12px;
-  color: #ffffff;
-  background: linear-gradient(150deg, #14b3a6, #6a6ff0);
   box-shadow: 0 4px 12px -4px rgba(14, 159, 148, 0.45);
 }
 
@@ -560,7 +531,7 @@ body {
 /* 禁用态 */
 .auth-shell .el-input.is-disabled .el-input__wrapper {
   background-color: #eaf3f4;
-  box-shadow: 0 0 0 1px var(--auth-divider) inset;
+  box-shadow: none;
 }
 
 .auth-shell .el-input.is-disabled .el-input__inner {
@@ -569,16 +540,14 @@ body {
 }
 
 /* 错误态 */
-/* 错误态：不改底色（同聚焦策略），仅红色描边 + 光晕 */
+/* 错误态：同样不加描边，仅靠下方红色错误文字提示 */
 .auth-shell .el-form-item.is-error .el-input .el-input__wrapper {
   background-color: #ffffff;
-  box-shadow: 0 0 0 1px var(--auth-danger) inset;
+  box-shadow: none;
 }
 
 .auth-shell .el-form-item.is-error .el-input .el-input__wrapper.is-focus {
-  box-shadow:
-    0 0 0 1.5px var(--auth-danger) inset,
-    0 0 0 4px rgba(180, 35, 24, 0.12);
+  box-shadow: none;
 }
 
 /* Chrome 自动填充：平铺色与输入框底色完全一致（白色），后缀区不再出现色块 */

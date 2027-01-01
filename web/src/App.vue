@@ -6,7 +6,6 @@ import {
   Document,
   Expand,
   Fold,
-  Platform,
   UserFilled,
 } from '@element-plus/icons-vue'
 import AiChatView from './views/AiChatView.vue'
@@ -226,6 +225,7 @@ function handleCommand(command) {
     :user="currentUser"
     :back-target="isAdmin ? 'dashboard' : 'ai-chat'"
     @back="navigate(isAdmin ? 'dashboard' : 'ai-chat')"
+    @navigate="navigate"
     @updated="saveCurrentUser"
     @logout="handleLogout"
   />
@@ -234,15 +234,15 @@ function handleCommand(command) {
   <el-container v-else class="layout">
     <el-aside :width="collapsed ? '64px' : '220px'" class="layout-aside">
       <div class="logo">
-        <el-icon :size="24"><Platform /></el-icon>
+        <img class="logo-img" src="/favicon.svg?v=20270102" alt="" />
         <span v-show="!collapsed" class="logo-text">CloudPlatform</span>
       </div>
       <el-menu
         :default-active="view"
         :collapse="collapsed"
-        background-color="#001529"
-        text-color="#bfcbd9"
-        active-text-color="#ffffff"
+        background-color="#f2f6f7"
+        text-color="#4e5969"
+        active-text-color="#409eff"
         @select="handleMenuSelect"
       >
         <el-menu-item v-for="item in menuItems" :key="item.index" :index="item.index">
@@ -311,7 +311,8 @@ function handleCommand(command) {
 }
 
 .layout-aside {
-  background-color: #001529;
+  background-color: #f2f6f7;
+  border-right: 1px solid #e4e7ed;
   transition: width 0.2s ease;
   overflow: hidden;
 }
@@ -322,8 +323,16 @@ function handleCommand(command) {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  color: #ffffff;
-  background-color: #002140;
+  color: #1f2329;
+  background-color: #e9f1f4;
+  border-bottom: 1px solid #e4e7ed;
+  flex-shrink: 0;
+}
+
+.logo-img {
+  width: 28px;
+  height: 28px;
+  display: block;
   flex-shrink: 0;
 }
 
@@ -335,6 +344,11 @@ function handleCommand(command) {
 
 .layout-aside :deep(.el-menu) {
   border-right: none;
+  --el-menu-hover-bg-color: #e7f0f3;
+}
+
+.layout-aside :deep(.el-menu-item.is-active) {
+  background-color: #e8f3ff;
 }
 
 .layout-header {

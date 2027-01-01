@@ -15,7 +15,6 @@ import {
   MagicStick,
   Message,
   Phone,
-  Platform,
   TrendCharts,
   User,
   View,
@@ -159,9 +158,7 @@ onBeforeUnmount(() => {
     >
       <aside class="auth-aside">
         <div class="aside-head">
-          <span class="auth-logo aside-logo" aria-hidden="true">
-            <el-icon :size="22"><Platform /></el-icon>
-          </span>
+          <img class="auth-logo aside-logo" src="/favicon.svg?v=20270102" alt="" aria-hidden="true" />
           <div>
             <h1 class="aside-title">CloudPlatform</h1>
             <p class="aside-sub">CLOUD MANAGEMENT</p>
@@ -182,15 +179,6 @@ onBeforeUnmount(() => {
           </li>
           <li class="aside-feature">
             <span class="feature-icon" aria-hidden="true">
-              <el-icon :size="16"><Lock /></el-icon>
-            </span>
-            <div class="feature-text">
-              <strong>精细权限管控</strong>
-              <em>RBAC 角色 + 用户级授权</em>
-            </div>
-          </li>
-          <li class="aside-feature">
-            <span class="feature-icon" aria-hidden="true">
               <el-icon :size="16"><TrendCharts /></el-icon>
             </span>
             <div class="feature-text">
@@ -199,19 +187,11 @@ onBeforeUnmount(() => {
             </div>
           </li>
         </ul>
-
-        <div class="aside-foot" aria-hidden="true">
-          <span class="aside-tag">SECURE</span>
-          <span class="aside-tag">RBAC</span>
-          <span class="aside-tag">AI READY</span>
-        </div>
       </aside>
 
       <div class="auth-main">
         <div class="auth-brand auth-brand--mobile">
-          <span class="auth-logo" aria-hidden="true">
-            <el-icon :size="22"><Platform /></el-icon>
-          </span>
+          <img class="auth-logo" src="/favicon.svg?v=20270102" alt="" aria-hidden="true" />
           <div class="auth-brand-text">
             <h2 class="auth-brand-title">CloudPlatform</h2>
             <p>填写以下信息完成注册</p>

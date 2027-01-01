@@ -1,6 +1,21 @@
 import { request } from './request'
 
 /**
+ * 查询当前登录用户今日（自然日）的 token 消耗汇总，按模型分组。
+ */
+export function fetchMyTodayUsage() {
+  return request('/agent/usage/user/count', { method: 'GET' })
+}
+
+/**
+ * 查询当前登录用户近 N 天（含今天）每天的总 token 消耗，按日期升序。
+ * @param {number} days 统计天数，1-30，默认 7
+ */
+export function fetchMyDailyUsage(days = 7) {
+  return request('/agent/usage/user/daily', { method: 'GET', params: { days } })
+}
+
+/**
  * 查询全平台模型消耗明细。
  * 不传 model 时，后端 selectListByModel 返回所有模型的明细，无需前端维护模型清单。
  */
