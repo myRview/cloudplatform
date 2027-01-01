@@ -2,8 +2,8 @@ package com.cloudplatform.backend.config;
 
 import cn.dev33.satoken.stp.StpInterface;
 import com.cloudplatform.backend.cache.UserAuthCache;
-import com.cloudplatform.backend.cache.UserAuthCacheLoader;
-import com.cloudplatform.backend.cache.UserAuthInfo;
+import com.cloudplatform.backend.loader.UserAuthCacheLoader;
+import com.cloudplatform.backend.vo.UserAuthInfo;
 import com.cloudplatform.backend.enums.RoleCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;

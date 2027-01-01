@@ -9,12 +9,14 @@ import com.cloudplatform.backend.entity.UserPermissionEntity;
 import com.cloudplatform.backend.entity.UserRoleEntity;
 import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.enums.UserStatus;
+import com.cloudplatform.backend.loader.UserAuthCacheLoader;
 import com.cloudplatform.backend.mapper.PermissionMapper;
 import com.cloudplatform.backend.mapper.RoleMapper;
 import com.cloudplatform.backend.mapper.RolePermissionMapper;
 import com.cloudplatform.backend.mapper.UserMapper;
 import com.cloudplatform.backend.mapper.UserPermissionMapper;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
+import com.cloudplatform.backend.vo.UserAuthInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 

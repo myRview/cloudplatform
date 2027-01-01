@@ -12,6 +12,9 @@ import lombok.EqualsAndHashCode;
 @TableName("c_login_log")
 public class LoginLogEntity extends BaseEntity {
 
+    /** 消息 ID（MQ 异步日志幂等键，唯一索引） */
+    private String messageId;
+
     /** 用户 ID（失败且未匹配到用户时可为空） */
     private Integer userId;
 

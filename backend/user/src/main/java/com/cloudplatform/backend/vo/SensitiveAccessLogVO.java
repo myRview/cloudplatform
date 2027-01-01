@@ -20,6 +20,9 @@ public class SensitiveAccessLogVO {
     @Schema(description = "留痕 ID")
     private Integer id;
 
+    @Schema(description = "留痕编号（MQ 消息 ID，与查看明文时返回的 auditId 一致）")
+    private String messageId;
+
     @Schema(description = "操作人 ID")
     private Integer operatorId;
 
@@ -46,7 +49,7 @@ public class SensitiveAccessLogVO {
     private LocalDateTime createTime;
 
     public static SensitiveAccessLogVO of(SensitiveAccessLogEntity entity) {
-        return new SensitiveAccessLogVO(entity.getId(), entity.getOperatorId(),
+        return new SensitiveAccessLogVO(entity.getId(), entity.getMessageId(), entity.getOperatorId(),
                 entity.getOperatorUsername(), entity.getTargetUserId(), entity.getTargetUsername(),
                 entity.getFields(), entity.getClientIp(), entity.getUserAgent(), entity.getCreateTime());
     }

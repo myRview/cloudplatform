@@ -31,7 +31,7 @@ public class PgVectorDataSourceConfig {
                 .user(username)
                 .password(password)
                 .table(table)
-                .dimension(1024)
+                .dimension(dimension)
                 .build();
     }
 

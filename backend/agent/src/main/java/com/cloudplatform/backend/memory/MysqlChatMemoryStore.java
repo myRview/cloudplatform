@@ -2,7 +2,7 @@ package com.cloudplatform.backend.memory;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cloudplatform.backend.entity.ChatMessageEntity;
-import com.cloudplatform.backend.mapper.ChatMessageMapper;
+import com.cloudplatform.backend.service.ChatMessageService;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ChatMessageDeserializer;
 import dev.langchain4j.data.message.ChatMessageSerializer;
@@ -29,12 +29,12 @@ import java.util.List;
 public class MysqlChatMemoryStore implements ChatMemoryStore {
 
     @Autowired
-    private ChatMessageMapper chatMessageMapper;
+    private ChatMessageService chatMessageService;
 
     @Override
     public List<ChatMessage> getMessages(Object memoryId) {
         String sessionId = String.valueOf(memoryId);
-        List<ChatMessageEntity> entities = chatMessageMapper.selectList(
+        List<ChatMessageEntity> entities = chatMessageService.list(
                 new LambdaQueryWrapper<ChatMessageEntity>()
                         .eq(ChatMessageEntity::getSessionId, sessionId)
                         .orderByAsc(ChatMessageEntity::getMessageIndex)
@@ -55,13 +55,14 @@ public class MysqlChatMemoryStore implements ChatMemoryStore {
     public void updateMessages(Object memoryId, List<ChatMessage> messages) {
         String sessionId = String.valueOf(memoryId);
         // 全量替换：先删除该会话的旧消息
-        chatMessageMapper.delete(new LambdaQueryWrapper<ChatMessageEntity>()
+        chatMessageService.remove(new LambdaQueryWrapper<ChatMessageEntity>()
                 .eq(ChatMessageEntity::getSessionId, sessionId));
 
         if (messages == null || messages.isEmpty()) {
             return;
         }
         // 再按窗口顺序逐条写入，messageIndex 保证读取顺序
+        List<ChatMessageEntity> msgList = new ArrayList<>(messages.size());
         int index = 0;
         for (ChatMessage message : messages) {
             ChatMessageEntity entity = new ChatMessageEntity();
@@ -69,8 +70,10 @@ public class MysqlChatMemoryStore implements ChatMemoryStore {
             entity.setMessageIndex(index++);
             entity.setMessageType(message.type().name());
             entity.setMessageJson(ChatMessageSerializer.messageToJson(message));
-            chatMessageMapper.insert(entity);
+            msgList.add(entity);
+//            chatMessageService.insert(entity);
         }
+        chatMessageService.saveBatch(msgList);
         log.debug("会话 {} 对话消息已持久化，共 {} 条", sessionId, messages.size());
     }
 
@@ -78,7 +81,7 @@ public class MysqlChatMemoryStore implements ChatMemoryStore {
     @Transactional(rollbackFor = Exception.class)
     public void deleteMessages(Object memoryId) {
         String sessionId = String.valueOf(memoryId);
-        chatMessageMapper.delete(new LambdaQueryWrapper<ChatMessageEntity>()
+        chatMessageService.remove(new LambdaQueryWrapper<ChatMessageEntity>()
                 .eq(ChatMessageEntity::getSessionId, sessionId));
         log.info("会话 {} 对话消息已清空", sessionId);
     }

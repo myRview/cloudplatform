@@ -12,6 +12,9 @@ import lombok.EqualsAndHashCode;
 @TableName("c_sensitive_access_log")
 public class SensitiveAccessLogEntity extends BaseEntity {
 
+    /** 消息 ID（MQ 异步留痕编号，同时作为幂等键，唯一索引） */
+    private String messageId;
+
     /** 操作人 ID */
     private Integer operatorId;
 

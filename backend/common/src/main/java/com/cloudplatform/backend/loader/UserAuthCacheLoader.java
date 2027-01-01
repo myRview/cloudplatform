@@ -1,4 +1,6 @@
-package com.cloudplatform.backend.cache;
+package com.cloudplatform.backend.loader;
+
+import com.cloudplatform.backend.vo.UserAuthInfo;
 
 import java.util.Optional;
 

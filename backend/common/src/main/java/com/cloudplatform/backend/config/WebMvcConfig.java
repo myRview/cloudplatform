@@ -16,6 +16,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     public static final String[] WHITE_LIST = {
             "/login",
             "/register",
+            "/send/code",
             "/doc.html",
             "/v3/api-docs/**",
             "/swagger-ui/**",

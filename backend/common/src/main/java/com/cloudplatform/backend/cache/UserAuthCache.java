@@ -1,5 +1,6 @@
 package com.cloudplatform.backend.cache;
 
+import com.cloudplatform.backend.vo.UserAuthInfo;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;

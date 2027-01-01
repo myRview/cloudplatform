@@ -63,6 +63,7 @@ create table c_login_log
 (
     id             int auto_increment comment '主键'
         primary key,
+    message_id     varchar(64)                        null comment '消息ID（MQ异步日志幂等键）',
     user_id        int                                null comment '用户ID，登录失败且未匹配到用户时为空',
     username       varchar(50)                        null comment '登录用户名',
     login_identify varchar(100)                       null comment '登录标识（脱敏后的用户名/邮箱/手机号）',
@@ -80,6 +81,9 @@ create index idx_login_log_time
 
 create index idx_login_log_user_time
     on c_login_log (user_id, create_time);
+
+create unique index uk_login_log_message_id
+    on c_login_log (message_id);
 
 create table c_permission
 (
@@ -137,6 +141,7 @@ create table c_sensitive_access_log
 (
     id                int auto_increment comment '主键'
         primary key,
+    message_id        varchar(64)                        null comment '消息ID（MQ异步留痕编号/幂等键）',
     operator_id       int                                not null comment '操作人ID',
     operator_username varchar(50)                        not null comment '操作人用户名',
     target_user_id    int                                not null comment '被查看用户ID',
@@ -154,6 +159,9 @@ create index idx_sensitive_access_operator
 
 create index idx_sensitive_access_target
     on c_sensitive_access_log (target_user_id, create_time);
+
+create unique index uk_sensitive_access_message_id
+    on c_sensitive_access_log (message_id);
 
 create table c_user
 (

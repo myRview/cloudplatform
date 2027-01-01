@@ -1,4 +1,4 @@
-package com.cloudplatform.backend.config;
+package com.cloudplatform.backend.constant;
 
 /**
  * Sa-Token 会话中存放的公共键。

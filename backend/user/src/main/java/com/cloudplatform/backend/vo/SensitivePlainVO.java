@@ -9,7 +9,7 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 /**
- * 明文查看结果：包含目标用户的手机号与邮箱明文，同时返回本次留痕 ID。
+ * 明文查看结果：包含目标用户的手机号与邮箱明文，同时返回本次留痕编号。
  */
 @Data
 @NoArgsConstructor
@@ -28,8 +28,8 @@ public class SensitivePlainVO {
     @Schema(description = "邮箱明文")
     private String email;
 
-    @Schema(description = "本次查看留痕 ID")
-    private Integer auditId;
+    @Schema(description = "本次查看留痕编号（MQ 异步落库，对应留痕表 message_id）")
+    private String auditId;
 
     @Schema(description = "查看人 ID")
     private Integer viewedBy;

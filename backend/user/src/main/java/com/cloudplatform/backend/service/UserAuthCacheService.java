@@ -2,8 +2,8 @@ package com.cloudplatform.backend.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.cloudplatform.backend.cache.UserAuthCache;
-import com.cloudplatform.backend.cache.UserAuthCacheLoader;
-import com.cloudplatform.backend.cache.UserAuthInfo;
+import com.cloudplatform.backend.loader.UserAuthCacheLoader;
+import com.cloudplatform.backend.vo.UserAuthInfo;
 import com.cloudplatform.backend.entity.UserRoleEntity;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
 import org.slf4j.Logger;

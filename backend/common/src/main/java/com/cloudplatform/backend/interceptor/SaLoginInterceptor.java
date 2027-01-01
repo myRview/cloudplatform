@@ -2,7 +2,7 @@ package com.cloudplatform.backend.interceptor;
 
 import cn.dev33.satoken.interceptor.SaInterceptor;
 import cn.dev33.satoken.stp.StpUtil;
-import com.cloudplatform.backend.cache.UserAuthInfo;
+import com.cloudplatform.backend.vo.UserAuthInfo;
 import com.cloudplatform.backend.config.RedisStpInterface;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.vo.LoginUserVO;

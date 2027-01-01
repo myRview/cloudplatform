@@ -6,17 +6,12 @@ import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
 import com.cloudplatform.backend.entity.PermissionEntity;
 import com.cloudplatform.backend.entity.RoleEntity;
-import com.cloudplatform.backend.entity.UserEntity;
 import com.cloudplatform.backend.entity.UserPermissionEntity;
 import com.cloudplatform.backend.entity.UserRoleEntity;
 import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.enums.UserStatus;
 import com.cloudplatform.backend.exception.BusinessException;
-import com.cloudplatform.backend.mapper.PermissionMapper;
-import com.cloudplatform.backend.mapper.RoleMapper;
-import com.cloudplatform.backend.mapper.UserMapper;
-import com.cloudplatform.backend.mapper.UserPermissionMapper;
-import com.cloudplatform.backend.mapper.UserRoleMapper;
+import com.cloudplatform.backend.mapper.*;
 import com.cloudplatform.backend.service.RoleService;
 import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserPermissionService;
@@ -26,10 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -77,12 +69,14 @@ public class UserPermissionServiceImpl extends ServiceImpl<UserPermissionMapper,
         }
         remove(new LambdaQueryWrapper<UserPermissionEntity>()
                 .eq(UserPermissionEntity::getUserId, userId));
+        List<UserPermissionEntity> relations = new ArrayList<>(ids.size());
         ids.forEach(pid -> {
             UserPermissionEntity relation = new UserPermissionEntity();
             relation.setUserId(userId);
             relation.setPermissionId(pid);
-            save(relation);
+            relations.add(relation);
         });
+        saveBatch(relations);
         userAuthCacheService.refresh(userId);
     }
 

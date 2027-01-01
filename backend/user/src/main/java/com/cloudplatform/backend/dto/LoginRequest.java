@@ -1,7 +1,6 @@
 package com.cloudplatform.backend.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 @Schema(description = "登录请求")
@@ -18,6 +17,12 @@ public class LoginRequest {
     private String email;
 
     @Schema(description = "密码")
-    @NotBlank(message = "密码不能为空")
+//    @NotBlank(message = "密码不能为空")
     private String password;
+
+    @Schema(description = "登录类型")
+    private String loginType;
+
+    @Schema(description = "验证码")
+    private String code;
 }

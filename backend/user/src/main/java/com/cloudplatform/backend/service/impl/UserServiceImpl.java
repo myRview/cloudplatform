@@ -9,11 +9,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
+import com.cloudplatform.backend.cache.RedisCache;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
-import com.cloudplatform.backend.config.SaTokenConst;
+import com.cloudplatform.backend.constant.OperationLogConst;
+import com.cloudplatform.backend.constant.SaTokenConst;
+import com.cloudplatform.backend.constant.VerifyCodeConst;
 import com.cloudplatform.backend.dto.*;
-import com.cloudplatform.backend.entity.LoginLogEntity;
 import com.cloudplatform.backend.entity.RoleEntity;
 import com.cloudplatform.backend.entity.UserEntity;
 import com.cloudplatform.backend.entity.UserRoleEntity;
@@ -21,9 +23,10 @@ import com.cloudplatform.backend.enums.PermissionCode;
 import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.enums.UserStatus;
 import com.cloudplatform.backend.exception.BusinessException;
-import com.cloudplatform.backend.mapper.LoginLogMapper;
 import com.cloudplatform.backend.mapper.UserMapper;
 import com.cloudplatform.backend.mapper.UserRoleMapper;
+import com.cloudplatform.backend.mq.LoginLogMessage;
+import com.cloudplatform.backend.mq.RabbitMqHelper;
 import com.cloudplatform.backend.utils.MaskUtil;
 import com.cloudplatform.backend.utils.RequestInfoUtil;
 import com.cloudplatform.backend.service.RoleService;
@@ -42,6 +45,7 @@ import org.springframework.stereotype.Service;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -51,6 +55,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -77,10 +82,13 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
     private UserRoleMapper userRoleMapper;
 
     @Autowired
-    private LoginLogMapper loginLogMapper;
+    private RabbitMqHelper rabbitMqHelper;
 
     @Autowired
     private UserAuthCacheService userAuthCacheService;
+
+    @Autowired
+    private RedisCache redisCache;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -307,9 +315,30 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
     @Override
     public LoginUserVO login(LoginRequest request) {
+        if (isCodeLogin(request)) {
+            return loginByCode(request);
+        }
+        return loginByPassword(request);
+    }
+
+    /**
+     * 是否为验证码登录：显式指定 loginType=code，或未指定 loginType 但携带了 code。
+     */
+    private boolean isCodeLogin(LoginRequest request) {
+        if ("code".equalsIgnoreCase(request.getLoginType())) {
+            return true;
+        }
+        if ("password".equalsIgnoreCase(request.getLoginType())) {
+            return false;
+        }
+        return StrUtil.isNotBlank(request.getCode());
+    }
+
+    /** 账号密码登录 */
+    private LoginUserVO loginByPassword(LoginRequest request) {
         String identify = StrUtil.isNotBlank(request.getUsername()) ? request.getUsername()
                 : StrUtil.isNotBlank(request.getEmail()) ? request.getEmail() : request.getPhone();
-        String maskedIdentify = MaskUtil.maskText(identify);
+        String maskedIdentify = identify == null ? "" : MaskUtil.maskText(identify);
         String clientIp = RequestInfoUtil.getClientIp();
         String userAgent = RequestInfoUtil.getUserAgent();
         Integer logUserId = null;
@@ -339,6 +368,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
             if (!flag) {
                 throw new BusinessException(ResultCode.PARAM_ERROR, "用户名、邮箱或手机号不能为空");
             }
+            if (StrUtil.isBlank(request.getPassword())) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "密码不能为空");
+            }
 
             UserEntity user = this.getOne(queryWrapper);
             if (user == null) {
@@ -355,53 +387,148 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
                 throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
             }
 
-            // 回写最后登录时间与 IP（供用户列表展示）
-            UserEntity loginUpdate = new UserEntity();
-            loginUpdate.setId(user.getId());
-            loginUpdate.setLastLoginTime(LocalDateTime.now());
-            loginUpdate.setLastLoginIp(clientIp);
-            updateById(loginUpdate);
-            user.setLastLoginTime(loginUpdate.getLastLoginTime());
-            user.setLastLoginIp(clientIp);
-
-            // Sa-Token 签发登录态，并把用户角色与权限刷新到 Redis 供各服务鉴权共享
-            StpUtil.login(user.getId());
-            userAuthCacheService.refresh(user.getId());
-            List<String> roles = StpUtil.getRoleList();
-            // SaSession 仅保留兼容信息，鉴权以 Redis 的 rbac:user:auth:{userId} 为准
-            StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
-            StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
-            writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 1, null);
-
-            LoginUserVO loginUser = new LoginUserVO();
-            loginUser.setId(user.getId());
-            loginUser.setUsername(user.getUsername());
-            loginUser.setToken(StpUtil.getTokenValue());
-            loginUser.setRoles(roles);
-            loginUser.setPermissions(StpUtil.getPermissionList());
-            return loginUser;
+            return completeLogin(user, maskedIdentify, clientIp, userAgent);
         } catch (BusinessException e) {
             writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 0, e.getMessage());
             throw e;
         }
     }
 
-    /** 记录登录日志（失败不影响主流程，登录标识必须为脱敏值） */
+    /** 手机号 / 邮箱验证码登录 */
+    private LoginUserVO loginByCode(LoginRequest request) {
+        boolean isPhone = StrUtil.isNotBlank(request.getPhone());
+        boolean isEmail = !isPhone && StrUtil.isNotBlank(request.getEmail());
+        String identify = isPhone ? request.getPhone() : isEmail ? request.getEmail() : null;
+        String maskedIdentify = identify == null ? "" : MaskUtil.maskText(identify);
+        String clientIp = RequestInfoUtil.getClientIp();
+        String userAgent = RequestInfoUtil.getUserAgent();
+        Integer logUserId = null;
+        String logUsername = maskedIdentify;
+
+        try {
+            if (StrUtil.isNotBlank(request.getUsername())) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "验证码登录仅支持手机号或邮箱");
+            }
+            if (identify == null) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "手机号或邮箱不能为空");
+            }
+
+            VerifyCodeConst.CodeType codeType;
+            if (isPhone) {
+                if (!PhoneUtil.isPhone(identify)) {
+                    throw new BusinessException(ResultCode.PARAM_ERROR, "手机号格式不正确");
+                }
+                codeType = VerifyCodeConst.CodeType.PHONE;
+            } else {
+                if (!EmailUtil.isValidEmail(identify)) {
+                    throw new BusinessException(ResultCode.PARAM_ERROR, "邮箱格式不正确");
+                }
+                codeType = VerifyCodeConst.CodeType.EMAIL;
+            }
+
+            String code = StrUtil.trim(request.getCode());
+            if (StrUtil.isBlank(code)) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "请输入验证码");
+            }
+            if (!code.matches("\\d{" + VerifyCodeConst.CODE_LENGTH + "}")) {
+                throw new BusinessException(ResultCode.PARAM_ERROR,
+                        "请输入 " + VerifyCodeConst.CODE_LENGTH + " 位数字验证码");
+            }
+            verifyCode(codeType, identify, code);
+
+            LambdaQueryWrapper<UserEntity> queryWrapper = new LambdaQueryWrapper<>();
+            if (codeType == VerifyCodeConst.CodeType.PHONE) {
+                queryWrapper.eq(UserEntity::getPhone, identify);
+            } else {
+                queryWrapper.eq(UserEntity::getEmail, identify);
+            }
+            UserEntity user = this.getOne(queryWrapper);
+            if (user == null) {
+                throw new BusinessException(ResultCode.UNAUTHORIZED, "账号不存在");
+            }
+            logUserId = user.getId();
+            logUsername = user.getUsername();
+            if (!Integer.valueOf(UserStatus.enabled.getCode()).equals(user.getStatus())) {
+                throw new BusinessException(ResultCode.FORBIDDEN, "账号已被禁用");
+            }
+
+            return completeLogin(user, maskedIdentify, clientIp, userAgent);
+        } catch (BusinessException e) {
+            writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 0, e.getMessage());
+            throw e;
+        }
+    }
+
+    /**
+     * 校验 Redis 中的验证码：一次性使用，校验通过立即删除；连续错误达到上限后作废当前验证码。
+     */
+    private void verifyCode(VerifyCodeConst.CodeType type, String target, String inputCode) {
+        String codeKey = VerifyCodeConst.CODE_KEY_PREFIX + type + ":" + target;
+        String failKey = VerifyCodeConst.FAIL_KEY_PREFIX + type + ":" + target;
+        String cachedCode = redisCache.get(codeKey);
+        if (StrUtil.isBlank(cachedCode)) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "验证码已过期");
+        }
+        if (!cachedCode.equals(inputCode)) {
+            Long failCount = redisCache.increment(failKey, 1);
+            if (failCount != null && failCount == 1L) {
+                redisCache.expire(failKey, Duration.ofSeconds(VerifyCodeConst.CODE_TTL_SECONDS));
+            }
+            if (failCount != null && failCount >= VerifyCodeConst.MAX_VERIFY_ATTEMPTS) {
+                redisCache.delete(codeKey);
+                redisCache.delete(failKey);
+                throw new BusinessException(ResultCode.UNAUTHORIZED, "验证码错误次数过多，请重新获取验证码");
+            }
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "验证码错误");
+        }
+        Boolean removed = redisCache.delete(codeKey);
+        if (!Boolean.TRUE.equals(removed)) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED, "验证码错误或已过期");
+        }
+        redisCache.delete(failKey);
+    }
+
+    /** 登录成功后的公共处理：更新登录信息、签发 Token、刷新权限缓存并写成功日志 */
+    private LoginUserVO completeLogin(UserEntity user, String maskedIdentify, String clientIp, String userAgent) {
+        // 回写最后登录时间与 IP（供用户列表展示）
+        UserEntity loginUpdate = new UserEntity();
+        loginUpdate.setId(user.getId());
+        loginUpdate.setLastLoginTime(LocalDateTime.now());
+        loginUpdate.setLastLoginIp(clientIp);
+        updateById(loginUpdate);
+        user.setLastLoginTime(loginUpdate.getLastLoginTime());
+        user.setLastLoginIp(clientIp);
+
+        // Sa-Token 签发登录态，并把用户角色与权限刷新到 Redis 供各服务鉴权共享
+        StpUtil.login(user.getId());
+        userAuthCacheService.refresh(user.getId());
+        List<String> roles = StpUtil.getRoleList();
+        // SaSession 仅保留兼容信息，鉴权以 Redis 的 rbac:user:auth:{userId} 为准
+        StpUtil.getSession().set(SaTokenConst.SESSION_USERNAME, user.getUsername());
+        StpUtil.getSession().set(SaTokenConst.SESSION_ROLES, roles);
+        writeLoginLog(user.getId(), user.getUsername(), maskedIdentify, clientIp, userAgent, 1, null);
+
+        LoginUserVO loginUser = new LoginUserVO();
+        loginUser.setId(user.getId());
+        loginUser.setUsername(user.getUsername());
+        loginUser.setToken(StpUtil.getTokenValue());
+        loginUser.setRoles(roles);
+        loginUser.setPermissions(StpUtil.getPermissionList());
+        return loginUser;
+    }
+
+    /** 投递登录日志消息到 MQ（异步落库，失败不影响主流程，登录标识必须为脱敏值） */
     private void writeLoginLog(Integer userId, String username, String maskedIdentify,
                                String clientIp, String userAgent, int status, String failureReason) {
+        LoginLogMessage message = new LoginLogMessage(
+                UUID.randomUUID().toString(), userId, username, maskedIdentify,
+                clientIp, userAgent, status, failureReason, System.currentTimeMillis());
         try {
-            LoginLogEntity entity = new LoginLogEntity();
-            entity.setUserId(userId);
-            entity.setUsername(username);
-            entity.setLoginIdentify(maskedIdentify);
-            entity.setClientIp(clientIp);
-            entity.setUserAgent(userAgent);
-            entity.setStatus(status);
-            entity.setFailureReason(failureReason);
-            entity.setCreateTime(LocalDateTime.now());
-            loginLogMapper.insert(entity);
+            rabbitMqHelper.send(OperationLogConst.EXCHANGE, OperationLogConst.LOGIN_LOG_ROUTING_KEY,
+                    message, message.getMessageId());
         } catch (Exception e) {
-            log.warn("登录日志写入失败：userId={}, ip={}", userId, clientIp, e);
+            log.warn("登录日志消息投递失败，已忽略：userId={}, ip={}, messageId={}",
+                    userId, clientIp, message.getMessageId(), e);
         }
     }
 

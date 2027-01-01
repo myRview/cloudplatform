@@ -80,12 +80,28 @@ spring:
       # ---------- Spring Bean 方法监控 ----------
       # 监控指定包下方法调用耗时；不需要可留空或删除
       aop-patterns: com.cloudplatform.backend.**
-# redis 配置信息（与 Sa-Token 会话共享同一实例）
+  # redis 配置信息（与 Sa-Token 会话共享同一实例）
   data:
     redis:
-      host: ${redis.host:192.168.31.218}
+      host: ${redis.host:localhost}
       port: ${redis.port:6379}
       connect-timeout: 60
+  # RabbitMQ：验证码与操作日志（登录日志、敏感访问留痕）异步投递（用户名/密码按实际环境通过 rabbitmq.username / rabbitmq.password 覆盖）
+  # 注意：RabbitMQ 默认 guest 账号仅允许本机（localhost）登录，远程 broker 必须使用自建账号
+  rabbitmq:
+    host: ${rabbitmq.host:localhost}  # RabbitMQ 服务器地址
+    port: ${rabbitmq.port:5672}          # RabbitMQ 服务器端口
+    username: ${rabbitmq.username:guest} # RabbitMQ 用户名
+    password: ${rabbitmq.password:guest} # RabbitMQ 密码
+    virtual-host: ${rabbitmq.vhost:/} # RabbitMQ 虚拟主机
+    connection-timeout: 5000 # 建立连接超时时间（毫秒），避免 MQ 不可用时请求长时间阻塞
+    publisher-confirm-type: correlated # 发布确认：correlated 开启确认且可关联具体消息（ack/nack 回调拿到 CorrelationData）；none 关闭；simple 仅确认但不关联数据
+    publisher-returns: true # 开启不可路由回退：消息到达交换机但无队列匹配时，Broker 返回 basic.return 并触发 ReturnsCallback（否则消息静默丢弃，仍会收到 ack）
+    listener:
+      direct:
+        consumers-per-queue: 1 # 每个队列的消费者数量，默认 1
+        de-batching-enabled: false # 是否批量处理（批量消费消息），默认 false
+
 
 # Sa-Token 权限认证：token-name=Authorization 保持与现有前端请求头一致（无 Bearer 前缀）
 sa-token:

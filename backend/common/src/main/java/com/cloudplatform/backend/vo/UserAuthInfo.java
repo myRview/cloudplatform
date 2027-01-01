@@ -1,4 +1,4 @@
-package com.cloudplatform.backend.cache;
+package com.cloudplatform.backend.vo;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
