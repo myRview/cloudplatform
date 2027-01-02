@@ -38,6 +38,7 @@
 		<langchain4j.version>1.25.0</langchain4j.version>
 		<jsoup.version>1.23.2</jsoup.version>
 		<sa-token.version>1.46.0</sa-token.version>
+		<redisson.version>3.52.0</redisson.version>
 	</properties>
 
 	<dependencyManagement>
@@ -61,6 +62,11 @@
 				<groupId>com.cloudplatform</groupId>
 				<artifactId>cloudplatform-gateway</artifactId>
 				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.redisson</groupId>
+				<artifactId>redisson-spring-boot-starter</artifactId>
+				<version>${redisson.version}</version>
 			</dependency>
 			<dependency>
 				<groupId>org.springframework.cloud</groupId>

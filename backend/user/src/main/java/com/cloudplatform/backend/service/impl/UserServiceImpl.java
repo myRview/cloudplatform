@@ -12,6 +12,7 @@ import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 import com.cloudplatform.backend.cache.RedisCache;
 import com.cloudplatform.backend.common.ResultCode;
 import com.cloudplatform.backend.context.LoginUserContext;
+import com.cloudplatform.backend.constant.LoginGuardConst;
 import com.cloudplatform.backend.constant.OperationLogConst;
 import com.cloudplatform.backend.constant.SaTokenConst;
 import com.cloudplatform.backend.constant.VerifyCodeConst;
@@ -29,6 +30,7 @@ import com.cloudplatform.backend.mq.LoginLogMessage;
 import com.cloudplatform.backend.mq.RabbitMqHelper;
 import com.cloudplatform.backend.utils.MaskUtil;
 import com.cloudplatform.backend.utils.RequestInfoUtil;
+import com.cloudplatform.backend.service.CaptchaService;
 import com.cloudplatform.backend.service.RoleService;
 import com.cloudplatform.backend.service.UserAuthCacheService;
 import com.cloudplatform.backend.service.UserPermissionService;
@@ -53,6 +55,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -89,6 +92,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
     @Autowired
     private RedisCache redisCache;
+
+    @Autowired
+    private CaptchaService captchaService;
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -207,7 +213,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
             if (roleId == null) {
                 RoleEntity role = roleService.getByCode(query.getRoleCode());
                 if (role == null) {
-                    return emptyUserPage(current, size, canViewPlain);
+                    return emptyUserPage(current, size);
                 }
                 roleId = role.getId();
             }
@@ -217,7 +223,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
                                     .eq(UserRoleEntity::getRoleId, roleId))
                     .stream().map(UserRoleEntity::getUserId).collect(Collectors.toList());
             if (matchedUserIds.isEmpty()) {
-                return emptyUserPage(current, size, canViewPlain);
+                return emptyUserPage(current, size);
             }
             wrapper.in(UserEntity::getId, matchedUserIds);
         }
@@ -239,7 +245,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         return userPage;
     }
 
-    private IPage<UserVO> emptyUserPage(long current, long size, boolean canViewPlain) {
+    private IPage<UserVO> emptyUserPage(long current, long size) {
         Page<UserVO> empty = new Page<>();
         empty.setCurrent(current);
         empty.setSize(size);
@@ -311,7 +317,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         update.setSalt(salt);
         update.setId(request.getId());
         update.setPassword(encrypted);
-        return this.updateById(update);
+        boolean updated = this.updateById(update);
+        if (updated) {
+            StpUtil.logout(user.getId());
+        }
+        return updated;
     }
 
 
@@ -337,7 +347,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
     }
 
     /**
-     * 账号密码登录
+     * 账号密码登录：身份与 IP 双维度失败计数，连续失败触发图形验证码与临时锁定，防止暴力破解。
      */
     private LoginUserVO loginByPassword(LoginRequest request) {
         String identify = StrUtil.isNotBlank(request.getUsername()) ? request.getUsername()
@@ -376,9 +386,19 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
                 throw new BusinessException(ResultCode.PARAM_ERROR, "密码不能为空");
             }
 
+            String identityKey = null;
+            if (identify != null) {
+                identityKey = identify.trim().toLowerCase(Locale.ROOT);
+            }
+            String ipKey = StrUtil.isBlank(clientIp) ? "unknown" : clientIp;
+            // 锁定优先判断，锁定期间直接拒绝，避免继续探测账号或密码
+            checkLoginLocked(identityKey, ipKey);
+            // 密码登录必须提供正确的一次性图形验证码
+            captchaService.verifyAndConsume(request.getCaptchaKey(), request.getCaptchaCode());
+
             UserEntity user = this.getOne(queryWrapper);
             if (user == null) {
-                throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+                throw recordPasswordFailure(identityKey, ipKey);
             }
             logUserId = user.getId();
             logUsername = user.getUsername();
@@ -388,14 +408,65 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
 
             String sha256 = SecureUtil.sha256(request.getPassword() + user.getSalt());
             if (!user.getPassword().equals(sha256)) {
-                throw new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+                throw recordPasswordFailure(identityKey, ipKey);
             }
 
+            clearLoginFailure(identityKey);
             return completeLogin(user, maskedIdentify, clientIp, userAgent);
         } catch (BusinessException e) {
             writeLoginLog(logUserId, logUsername, maskedIdentify, clientIp, userAgent, 0, e.getMessage());
             throw e;
         }
+    }
+
+    /** 检查身份维度与 IP 维度是否处于 15 分钟锁定期 */
+    private void checkLoginLocked(String identityKey, String ipKey) {
+        if (Boolean.TRUE.equals(redisCache.hasKey(LoginGuardConst.LOCK_KEY_PREFIX + identityKey))) {
+            log.warn("登录身份已锁定, identity={}, ip={}", identityKey, ipKey);
+            throw new BusinessException(ResultCode.ACCOUNT_LOCKED, "密码错误次数过多，账号已锁定 15 分钟");
+        }
+        if (Boolean.TRUE.equals(redisCache.hasKey(LoginGuardConst.IP_LOCK_KEY_PREFIX + ipKey))) {
+            log.warn("登录 IP 已锁定, ip={}", ipKey);
+            throw new BusinessException(ResultCode.ACCOUNT_LOCKED, "当前网络登录尝试过于频繁，请 15 分钟后再试");
+        }
+    }
+
+    /** 记录一次密码错误并返回应抛出的业务异常；达到阈值时写入 15 分钟锁定键 */
+    private BusinessException recordPasswordFailure(String identityKey, String ipKey) {
+        Duration window = Duration.ofSeconds(LoginGuardConst.LOCK_WINDOW_SECONDS);
+        Long identityFails = incrementWithWindow(LoginGuardConst.FAIL_KEY_PREFIX + identityKey, window);
+        Long ipFails = incrementWithWindow(LoginGuardConst.IP_FAIL_KEY_PREFIX + ipKey, window);
+        if (identityFails == null || ipFails == null) {
+            return new BusinessException(ResultCode.INTERNAL_ERROR, "登录服务暂时不可用，请稍后重试");
+        }
+        if (identityFails >= LoginGuardConst.MAX_FAIL_ATTEMPTS) {
+            redisCache.set(LoginGuardConst.LOCK_KEY_PREFIX + identityKey, "1", window);
+            log.warn("账号密码连续失败达上限，临时锁定, identity={}, ip={}", identityKey, ipKey);
+            return new BusinessException(ResultCode.ACCOUNT_LOCKED, "密码错误次数过多，账号已锁定 15 分钟");
+        }
+        if (ipFails >= LoginGuardConst.MAX_IP_FAIL_ATTEMPTS) {
+            redisCache.set(LoginGuardConst.IP_LOCK_KEY_PREFIX + ipKey, "1", window);
+            log.warn("同 IP 登录失败达上限，临时锁定, ip={}", ipKey);
+            return new BusinessException(ResultCode.ACCOUNT_LOCKED, "当前网络登录尝试过于频繁，请 15 分钟后再试");
+        }
+        if (identityFails >= LoginGuardConst.CAPTCHA_REQUIRED_AFTER_FAILS) {
+            return new BusinessException(ResultCode.CAPTCHA_REQUIRED, "账号或密码错误，请输入图形验证码后重试");
+        }
+        return new BusinessException(ResultCode.UNAUTHORIZED, "账号或密码错误");
+    }
+
+    private Long incrementWithWindow(String key, Duration window) {
+        Long count = redisCache.increment(key, 1);
+        if (count != null && count == 1L) {
+            redisCache.expire(key, window);
+        }
+        return count;
+    }
+
+    /** 登录成功仅清理该身份的失败计数与锁定；IP 计数保留以持续防范同 IP 轮换账号爆破 */
+    private void clearLoginFailure(String identityKey) {
+        redisCache.delete(LoginGuardConst.FAIL_KEY_PREFIX + identityKey);
+        redisCache.delete(LoginGuardConst.LOCK_KEY_PREFIX + identityKey);
     }
 
     /**
@@ -676,7 +747,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, UserEntity> impleme
         update.setId(user.getId());
         update.setSalt(salt);
         update.setPassword(SecureUtil.sha256(request.getNewPassword() + salt));
-        updateById(update);
+        boolean updated = updateById(update);
+        if (!updated) {
+            StpUtil.logout(user.getId());
+        }
     }
 
     private UserEntity currentUserEntity() {

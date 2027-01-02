@@ -90,6 +90,8 @@ gateway:
       - /api/user/register
       # 验证码发送（匿名可调用，服务端按目标+场景做 60 秒限流）
       - /api/user/send/code
+      # 登录图形验证码（匿名可调用，仅返回图片与随机标识）
+      - /api/user/captcha
       # user-service 接口文档（含 context-path）
       - /api/user/doc.html
       - /api/user/v3/api-docs/**

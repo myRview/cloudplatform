@@ -21,7 +21,7 @@ import {
   User,
   View,
 } from '@element-plus/icons-vue'
-import { login, sendVerifyCode } from '../api/auth'
+import { getCaptcha, login, sendVerifyCode } from '../api/auth'
 import { setCachedUser, setToken } from '../utils/auth'
 
 const emit = defineEmits(['success', 'go-register'])
@@ -74,6 +74,7 @@ const formRef = ref()
 const accountInput = ref()
 const codeInput = ref()
 const passwordInput = ref()
+const captchaInput = ref()
 const loading = ref(false)
 const pwdVisible = ref(false)
 // 校验进行中的同步闸门：validate() 是异步的，仅靠 loading 挡不住连点
@@ -87,8 +88,15 @@ const form = reactive({
   account: '',
   code: '',
   password: '',
+  captchaKey: '',
+  captchaCode: '',
   remember: true,
 })
+
+// 登录图形验证码状态（开场即展示，密码登录与发送短信/邮件验证码前均需校验）
+const captchaLoading = ref(false)
+const captcha = ref({ key: '', image: '' })
+let captchaRetryTimer = null
 
 // 后端验证码发送状态（验证码由 MQ 消费端生成并写入 Redis）
 const sending = ref(false)
@@ -111,6 +119,15 @@ const currentMode = computed(
 const needsCode = computed(() => currentMode.value.needsCode)
 const isCodeCredential = computed(
   () => needsCode.value && form.credentialType === 'code',
+)
+/** 输入完整 4 位图形验证码后才允许发起发码请求（正确性仍由后端一次性校验） */
+const canSendCode = computed(
+  () =>
+    countdown.value === 0 &&
+    !sending.value &&
+    !loading.value &&
+    Boolean(form.captchaKey) &&
+    /^[A-Za-z0-9]{4}$/.test(form.captchaCode),
 )
 
 const sentModeLabel = computed(() =>
@@ -156,6 +173,10 @@ const rules = computed(() => {
   } else {
     result.password = [{ required: true, message: '请输入密码', trigger: 'blur' }]
   }
+  result.captchaCode = [
+    { required: true, message: '请输入图形验证码', trigger: 'blur' },
+    { pattern: /^[A-Za-z0-9]{4}$/, message: '请输入 4 位图形验证码', trigger: 'blur' },
+  ]
   return result
 })
 
@@ -207,6 +228,49 @@ function resetCodeState() {
   hintState.value = 'idle'
 }
 
+/* ---------------- 图形验证码（常驻展示，一次性消费） ---------------- */
+function clearCaptchaCode() {
+  form.captchaCode = ''
+  formRef.value?.clearValidate('captchaCode')
+}
+
+async function loadCaptcha(retryOnRateLimit = true) {
+  if (captchaLoading.value) return
+  captchaLoading.value = true
+  try {
+    const data = await getCaptcha()
+    captcha.value = data || { key: '', image: '' }
+    form.captchaKey = captcha.value.key || ''
+    form.captchaCode = ''
+    formRef.value?.clearValidate('captchaCode')
+  } catch (error) {
+    // 后端按 IP 限制 1 次/秒，消费后立即刷新可能撞上限流，延迟重试一次
+    if (retryOnRateLimit && /频繁/.test(error?.message || '')) {
+      captchaRetryTimer = window.setTimeout(() => {
+        captchaRetryTimer = null
+        loadCaptcha(false)
+      }, 1100)
+      return
+    }
+    ElMessage.error(error?.message || '图形验证码获取失败，请稍后重试')
+  } finally {
+    captchaLoading.value = false
+  }
+}
+
+/** 图形验证码错误/过期/已消费后：清空输入并换取新图 */
+async function refreshCaptcha(focusCaptcha = true) {
+  clearCaptchaCode()
+  await loadCaptcha()
+  if (focusCaptcha) nextTick(() => captchaInput.value?.focus())
+}
+
+/** 仅允许 4 位字母数字，自动转大写（后端忽略大小写） */
+function handleCaptchaInput(value) {
+  const cleaned = String(value ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4)
+  if (cleaned !== value) form.captchaCode = cleaned
+}
+
 /** 账号变化导致已发验证码失效：立即停表、清码、提示条转警告态 */
 function invalidateCode() {
   stopCountdown()
@@ -242,6 +306,7 @@ async function handleModeChange(value) {
   form.credentialType = 'password'
   pwdVisible.value = false
   resetCodeState()
+  // 图形验证码常驻且尚未消费，切换登录方式时保留已输入的答案
   // 等动态 rules 与表单项更新完成后再清空，避免切换瞬间冒出必填提示
   await nextTick()
   formRef.value?.clearValidate()
@@ -266,9 +331,16 @@ function handleCodeInput(value) {
 async function handleSendCode() {
   if (countdown.value > 0 || sending.value || loading.value) return
   try {
-    await formRef.value.validateField('account')
+    await formRef.value.validateField(['account', 'captchaCode'])
   } catch {
-    accountInput.value?.focus()
+    const invalid = formRef.value?.fields?.find(
+      (field) => toValue(field.validateState) === 'error',
+    )
+    if (invalid?.prop === 'captchaCode') {
+      captchaInput.value?.focus()
+    } else {
+      accountInput.value?.focus()
+    }
     return
   }
 
@@ -276,7 +348,12 @@ async function handleSendCode() {
   const type = form.loginMode === 'phone' ? 'PHONE' : 'EMAIL'
   sending.value = true
   try {
-    await sendVerifyCode({ target, type })
+    await sendVerifyCode({
+      target,
+      type,
+      captchaKey: form.captchaKey,
+      captchaCode: form.captchaCode.trim(),
+    })
     sentMode.value = form.loginMode
     sentTarget.value = target
     form.code = ''
@@ -284,13 +361,19 @@ async function handleSendCode() {
     formRef.value?.clearValidate('code')
     hintState.value = 'sent'
     startCountdown()
+    // 图形验证码已被一次性消费，换一张供后续重发或切换密码登录使用
+    refreshCaptcha(false)
     ElMessage.success('验证码已发送，请注意查收')
     announceCode(
       `验证码已发送至${sentModeLabel.value} ${target}，5 分钟内有效`,
     )
     codeInput.value?.focus()
   } catch (error) {
-    ElMessage.error(error?.message || '验证码发送失败，请稍后重试')
+    const raw = error?.message || ''
+    ElMessage.error(normalizeLoginError(error))
+    if (error?.code === 428 || raw.includes('图形验证码')) {
+      refreshCaptcha()
+    }
   } finally {
     sending.value = false
   }
@@ -329,7 +412,12 @@ async function handleSubmit() {
   if (loading.value || pending) return
   pending = true
   try {
-    await formRef.value.validate()
+    // 验证码登录的图形验证码已在「获取验证码」时校验并消费，提交时不再重复要求
+    if (isCodeCredential.value) {
+      await formRef.value.validateField(['account', 'code'])
+    } else {
+      await formRef.value.validate()
+    }
   } catch {
     pending = false
     focusFirstError()
@@ -339,10 +427,16 @@ async function handleSubmit() {
   loading.value = true
   try {
     const account = form.account.trim()
-    // 验证码登录只提交当前选中方式的账号 + code；密码登录提交 password
+    // 验证码登录只提交当前选中方式的账号 + code；密码登录必须携带图形验证码
     const payload = isCodeCredential.value
       ? { [form.loginMode]: account, code: form.code.trim(), loginType: 'code' }
-      : { [form.loginMode]: account, password: form.password, loginType: 'password' }
+      : {
+          [form.loginMode]: account,
+          password: form.password,
+          loginType: 'password',
+          captchaKey: form.captchaKey,
+          captchaCode: form.captchaCode.trim(),
+        }
     const user = await login(payload)
     setToken(user.token, form.remember)
     setCachedUser({
@@ -357,7 +451,10 @@ async function handleSubmit() {
   } catch (error) {
     const raw = error?.message || ''
     ElMessage.error(normalizeLoginError(error))
-    if (isCodeCredential.value) {
+    if (error?.code === 428 || raw.includes('图形验证码')) {
+      // 图形验证码错误/过期/已消费：一次性作废，刷新图片并重新输入
+      refreshCaptcha()
+    } else if (isCodeCredential.value) {
       if (error?.code === 401 || /验证码/.test(raw)) {
         await nextTick()
         codeInput.value?.focus()
@@ -367,6 +464,8 @@ async function handleSubmit() {
       await nextTick()
       passwordInput.value?.focus()
       passwordInput.value?.select()
+      // 密码错误时当前图形验证码已消费，自动刷新一张
+      refreshCaptcha(false)
     }
   } finally {
     loading.value = false
@@ -376,10 +475,12 @@ async function handleSubmit() {
 
 onMounted(() => {
   document.title = PAGE_TITLE
+  loadCaptcha()
 })
 
 onBeforeUnmount(() => {
   stopCountdown()
+  if (captchaRetryTimer) clearTimeout(captchaRetryTimer)
   document.title = BASE_TITLE
 })
 </script>
@@ -489,6 +590,39 @@ onBeforeUnmount(() => {
           </el-radio-group>
         </div>
 
+        <el-form-item label="图形验证码" prop="captchaCode">
+          <div class="code-row">
+            <el-input
+              ref="captchaInput"
+              v-model="form.captchaCode"
+              class="code-input"
+              :prefix-icon="Key"
+              placeholder="请输入右侧 4 位字符"
+              maxlength="4"
+              autocomplete="off"
+              @input="handleCaptchaInput"
+            />
+            <button
+              type="button"
+              class="captcha-img-btn"
+              :disabled="captchaLoading"
+              :aria-label="captchaLoading ? '加载中' : '点击刷新图形验证码'"
+              title="点击刷新"
+              @click="loadCaptcha"
+            >
+              <img
+                v-if="captcha.image"
+                :src="captcha.image"
+                alt="图形验证码，点击刷新"
+                class="captcha-img"
+              />
+              <span v-else class="captcha-placeholder">{{
+                captchaLoading ? '加载中…' : '点击获取'
+              }}</span>
+            </button>
+          </div>
+        </el-form-item>
+
         <el-form-item v-if="isCodeCredential" label="验证码" prop="code">
           <div class="code-row">
             <el-input
@@ -504,7 +638,7 @@ onBeforeUnmount(() => {
             />
             <el-button
               class="code-send-btn"
-              :disabled="countdown > 0 || sending || loading"
+              :disabled="!canSendCode"
               @click="handleSendCode"
             >
               {{
@@ -534,8 +668,8 @@ onBeforeUnmount(() => {
             {{ staleLabel }}已变更，请重新获取验证码
           </template>
           <template v-else>
-            <span class="hint-line">验证码将发送至{{ sentModeLabel }}，</span>
-            <span class="hint-line">5 分钟内有效，同一账号 60 秒内仅可获取一次</span>
+            <span class="hint-line">请先输入正确的图形验证码，再获取{{ sentChannel }}验证码</span>
+            <span class="hint-line">发送后 5 分钟内有效，同一账号 60 秒内仅可获取一次</span>
           </template>
         </div>
 

@@ -15,4 +15,12 @@ public class SendVerifyCodeRequest {
 
     @Schema(description = "类型")
     private VerifyCodeConst.CodeType type;
+
+    @Schema(description = "图形验证码标识，发送前必须校验")
+    @NotBlank(message = "请输入图形验证码")
+    private String captchaKey;
+
+    @Schema(description = "图形验证码答案，发送前必须校验")
+    @NotBlank(message = "请输入图形验证码")
+    private String captchaCode;
 }

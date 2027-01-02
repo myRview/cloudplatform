@@ -15,6 +15,6 @@ public class PasswordRequest {
 
     @Schema(description = "新密码")
     @NotBlank(message = "密码不能为空")
-    @Size(max = 100, message = "密码长度不能超过 100")
+    @Size(min = 6, max = 100, message = "密码长度需在 6~100 之间")
     private String password;
 }

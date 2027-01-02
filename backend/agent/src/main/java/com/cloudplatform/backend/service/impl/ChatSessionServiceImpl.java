@@ -14,6 +14,7 @@ import com.cloudplatform.backend.service.ChatSessionService;
 import com.cloudplatform.backend.vo.LoginUserVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,7 +54,15 @@ public class ChatSessionServiceImpl implements ChatSessionService {
         entity.setSessionId(sessionId);
         entity.setUserId(userId);
         entity.setTitle(title);
-        chatSessionMapper.insert(entity);
+        try {
+            chatSessionMapper.insert(entity);
+        } catch (DuplicateKeyException e) {
+            log.error("会话ID重复,sessionId:{}", sessionId, e);
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "会话ID重复");
+        }catch (Exception e) {
+            log.error("创建会话失败,sessionId:{}", sessionId, e);
+            throw new BusinessException(ResultCode.INTERNAL_ERROR, "创建会话失败");
+        }
         log.info("用户 {} 创建对话会话 {}，标题：{}", userId, sessionId, title);
         return entity;
     }

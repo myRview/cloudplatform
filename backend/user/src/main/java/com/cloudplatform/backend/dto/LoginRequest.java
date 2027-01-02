@@ -25,4 +25,10 @@ public class LoginRequest {
 
     @Schema(description = "验证码")
     private String code;
+
+    @Schema(description = "图形验证码标识（密码登录必填）")
+    private String captchaKey;
+
+    @Schema(description = "图形验证码答案（密码登录必填）")
+    private String captchaCode;
 }

@@ -17,6 +17,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
             "/login",
             "/register",
             "/send/code",
+            "/captcha",
             "/doc.html",
             "/v3/api-docs/**",
             "/swagger-ui/**",

@@ -9,7 +9,9 @@ import com.cloudplatform.backend.dto.LoginRequest;
 import com.cloudplatform.backend.dto.RegisterRequest;
 import com.cloudplatform.backend.enums.RoleCode;
 import com.cloudplatform.backend.vo.UserVO;
+import com.cloudplatform.backend.service.CaptchaService;
 import com.cloudplatform.backend.service.UserService;
+import com.cloudplatform.backend.vo.CaptchaVO;
 import com.cloudplatform.backend.vo.LoginUserVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -23,6 +25,15 @@ public class LoginController {
 
     @Autowired
     private  UserService userService;
+
+    @Autowired
+    private CaptchaService captchaService;
+
+    @GetMapping("/captcha")
+    @Operation(summary = "获取登录图形验证码", description = "连续密码错误后登录需附带返回的 key 与识别结果")
+    public Result<CaptchaVO> captcha() {
+        return Result.ok(captchaService.generate());
+    }
 
     @PostMapping("/login")
     @Operation(summary = "用户登录")

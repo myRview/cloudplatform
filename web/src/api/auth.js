@@ -10,6 +10,11 @@ export function sendVerifyCode(data) {
   return request('/user/send/code', { method: 'POST', data, auth: false })
 }
 
+/** 获取登录图形验证码：返回 { key, image } */
+export function getCaptcha() {
+  return request('/user/captcha', { method: 'GET', auth: false })
+}
+
 /** 注册：username、email、phone、password 均必填（数据库列 NOT NULL） */
 export function register(data) {
   return request('/user/register', { method: 'POST', data, auth: false })

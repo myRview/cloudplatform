@@ -21,6 +21,31 @@ public final class VerifyCodeConst {
     public static final String FAIL_KEY_PREFIX = "verify:code:fail:";
 
     /**
+     * 同一 IP 对同一目标的发送次数键前缀：send:ip:limit:{clientIp}:{target}
+     */
+    public static final String IP_LIMIT_KEY_PREFIX = "send:ip:limit:";
+
+    /**
+     * 同一 IP 当日总发送次数键前缀：send:ip:day:{clientIp}
+     */
+    public static final String IP_DAY_LIMIT_KEY_PREFIX = "send:ip:day:";
+
+    /**
+     * 同一 IP 对同一目标单日最多发送次数
+     */
+    public static final long IP_TARGET_DAILY_MAX_SENDS = 5L;
+
+    /**
+     * 同一 IP 单日最多发送次数（轮换目标轰炸兜底）
+     */
+    public static final long IP_DAILY_MAX_SENDS = 10L;
+
+    /**
+     * IP 维度限流窗口（秒）：24 小时
+     */
+    public static final long IP_LIMIT_WINDOW_SECONDS = 86400L;
+
+    /**
      * 单个验证码允许的最大校验失败次数，超过后验证码失效需重新获取
      */
     public static final int MAX_VERIFY_ATTEMPTS = 5;
